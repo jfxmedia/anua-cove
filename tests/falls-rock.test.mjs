@@ -3,6 +3,8 @@ import test from 'node:test'
 import { definesFor } from '../gpu/layout.js'
 import { textureRequirements } from '../gpu/texture-limits.js'
 import { cascadeFlow, rate, trajectory } from '../src/cascade.js'
+import { brinkLift } from '../src/brink.js'
+import { flowFraction } from '../src/rain-cycle.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { blocks, ledgeFront, ledgeHeight, ledgeWall, poolWallBound, sprayHitsRock } from '../src/falls-rock.js'
@@ -213,7 +215,15 @@ test('every spring boulder vertex can sample the creek directly, including the c
       const heights = offsets.map(index => (image.data[index] * 256 + image.data[index + 1]) / 8192)
       let surface = blend(...heights, a - j, b - k)
       const run = x - falls.x
-      if (Math.abs(run) < .2 && Math.abs(z - falls.z) < 1) surface = falls.y + (run < 0 ? 0 : falls.drop + .058 * run)
+      if (run > -.2 && run < .64 && Math.abs(z - falls.z) < 1) {
+        surface = falls.y
+        if (run >= 0) {
+          surface += falls.drop + .058 * run
+          const dry = surface + brinkLift(run, flowFraction(150))
+          assert(Math.abs(dry - creek.level(x, z, 0, 150)) < 1e-6, 'exposed stone should follow drawdown')
+          surface += brinkLift(run, flowFraction(0))
+        }
+      }
       assert(Math.abs(surface - creek.level(x, z, 0)) <= .5 / 8192 + 1e-6, 'wet edge should follow water height')
       // The baked tracks must leave a genuine clean strip in which the
       // moving film can recede. Estimate the continuous coat response

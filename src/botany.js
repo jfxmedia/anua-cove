@@ -42,6 +42,7 @@ export function foliageBed(env) {
     {
       steps = 5,
       cols = 2,
+      pinnae = false,
       flex = 0.78,
       axis = pivot(root, flex),
       twist = 0,
@@ -60,26 +61,41 @@ export function foliageBed(env) {
       normal = new Vector3(),
       point = new Vector3()
     const blade = axis[3]
+    const midpoint = pinnae && new Vector3()
+    const stride = pinnae ? 2 : 1
     // Every litter vertex uses the same rest-height reference; only its
     // contact with the terrain under the curved blade varies.
     const rootGround = ground ? land(root.x, root.z) : 0
-    for (let i = 0; i <= steps; i++) {
+    for (let row = 0; row <= steps * stride; row++) {
+      const i = row / stride, between = row % stride
       const t = i / steps,
-        at = (i - 0.5) / steps
+        at = between ? t : (i - 0.5) / steps
       const a = angle + swerve * sin(at * 4.8),
         b = lift - bend * at
+      const rib = between ? midpoint.copy(center) : center
       if (i) {
-        const d = length / steps
-        center.x += cos(a) * cos(b) * d
-        center.y += sin(b) * d
-        center.z += sin(a) * cos(b) * d
-        if (lean) center.addScaledVector(lean, 1 / steps)
+        const d = length / steps * (between ? .5 : 1)
+        rib.x += cos(a) * cos(b) * d
+        rib.y += sin(b) * d
+        rib.z += sin(a) * cos(b) * d
+        if (lean) rib.addScaledVector(lean, (between ? .5 : 1) / steps)
       }
       const w = width * (shape ? max(0.012, shape(t)) : 1)
-      lateral.set(-sin(a), 0, cos(a))
-      normal.set(-cos(a) * sin(b), cos(b), -sin(a) * sin(b))
+      const yaw = pinnae ? angle + swerve * sin(t * 4.8) : a
+      const tilt = pinnae ? lift - bend * t : b
+      lateral.set(-sin(yaw), 0, cos(yaw))
+      normal.set(-cos(yaw) * sin(tilt), cos(tilt), -sin(yaw) * sin(tilt))
+      if (between) {
+        // Bow each half-step away from the chord by its local curvature.
+        // The original rib stations and player contacts stay fixed.
+        const arc = length / (8 * steps * steps)
+        rib.addScaledVector(normal, bend * arc)
+           .addScaledVector(lateral, -4.8 * swerve * cos(t * 4.8) * cos(tilt) * arc)
+      }
       const rot = roll + twist * t
       const sample = i === Math.ceil(steps * 0.56) || i === steps
+      if (blade && brush.spray && !ground && !pinnae && t >= .5)
+        brush.spray.sample(blade, center.x, center.y, center.z, min(.065, .006 + .8 * w))
       if (blade && sample) {
         const y = center.y + (ground ? land(center.x, center.z) - rootGround : 0)
         brush.sample(blade, center.x, y, center.z, min(0.067, 0.011 + 0.73 * w))
@@ -90,11 +106,16 @@ export function foliageBed(env) {
       const v = maiden ? (t < 0.5 ? t * 0.38 : 0.19 + (t - 0.5) * 1.62) : t
       for (let j = 0; j <= cols; j++) {
         const u = (2 * j) / cols - 1
+        // Shallow troughs beside the raised rachis turn up at the margins.
+        const cup = fold * abs(u) * (pinnae ? 2.4 * abs(u) - 1.4 : 1)
         point
-          .copy(center)
-          .addScaledVector(lateral, w * (u * cos(rot) - fold * abs(u) * sin(rot)))
-          .addScaledVector(normal, w * (u * sin(rot) + fold * abs(u) * cos(rot)))
+          .copy(rib)
+          .addScaledVector(lateral, w * (u * cos(rot) - cup * sin(rot)))
+          .addScaledVector(normal, w * (u * sin(rot) + cup * cos(rot)))
         if (ground) point.y += land(point.x, point.z) - rootGround
+        // Smaller sites follow the tilting pinnae as well as the rib.
+        if (pinnae && blade && brush.spray && t >= .5 && abs(u) <= .5)
+          brush.spray.sample(blade, point.x, point.y, point.z, .003 + .39 * w)
         vertex(
           point,
           plate,
@@ -104,7 +125,7 @@ export function foliageBed(env) {
           0.61 + 0.49 * t + 0.07 * u,
           axis,
           wind * t * t,
-          i,
+          row,
           j,
           cols,
         )

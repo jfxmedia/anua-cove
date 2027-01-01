@@ -232,7 +232,7 @@ export class Swash {
   }
   level(x, z, t, offshore) {
     const base = this.pool ? this.local(x, z).level(x, z, t, offshore) : offshore ? offshore(t) : tide(x, z, t)
-    return this.creek && z > 16.4 ? this.creek.level(x, z, base) : base
+    return this.creek && z > 16.4 ? this.creek.level(x, z, base, t) : base
   }
   fixedLevel(x, z) {
     const offshore = fixedTide(x, z)

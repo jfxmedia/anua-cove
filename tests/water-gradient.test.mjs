@@ -1,6 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { wavesGLSL, seaFragmentWavesGLSL } from '../src/surf.js'
+import { wavesGLSL, seaFragmentWavesGLSL, projectorWavesGLSL, gradientStep } from '../src/surf.js'
+import { creekGLSL, creekRows, creekTop, creekWater } from '../src/creek-water.js'
+import { brinkLift } from '../src/brink.js'
+import { flowFraction } from '../src/rain-cycle.js'
+import { creekAt, falls } from '../src/jungle-creek.js'
 import { readFile } from 'node:fs/promises'
 import { poolWeight } from '../src/tide-pool.js'
 import { sandBounds, poolBounds, shoreWindow } from '../src/wave-layout.js'
@@ -34,6 +38,82 @@ test('sea vertex and fragment gradients share one height sampler across every ba
   assert.match(wavesGLSL, /return waveSample\(p,tm,arrival,false,foam\)\.x;/)
   assert.match(wavesGLSL, /vec2 plus=vec2\(seaHeight\(p\+dx,tm\),seaHeight\(p\+dx\.yx,tm\)\);/)
   assert.match(wavesGLSL, /vec2 minus=vec2\(seaHeight\(p-dx,tm\),seaHeight\(p-dx\.yx,tm\)\);/)
+})
+
+test('the eye and sunlight differentiate the feeder and pool on their own sides of the drop', () => {
+  for (const source of [wavesGLSL, projectorWavesGLSL, seaFragmentWavesGLSL]) {
+    const [plus, minus] = source === seaFragmentWavesGLSL ? ['heights.x', 'heights.z'] : ['plus.x', 'minus.x']
+    assert.ok(source.includes(creekGLSL))
+    assert.ok(source.includes(`${plus}=brinkTap(p,p.x+dx.x,${plus})`))
+    assert.ok(source.includes(`${minus}=brinkTap(p,p.x-dx.x,${minus})`))
+  }
+  assert.ok(wavesGLSL.indexOf('plus.x=brinkTap(') < wavesGLSL.indexOf('if(forward>=1.)return slope'))
+  assert.match(creekGLSL, /upper!=\(x>=15\.5\)/)
+
+  // Replay the resting survey at both f32 neighbours of the crossing
+  // and where each stencil becomes entirely local again. A wave sent
+  // down the pool must survive on the unmodified side of the stencil.
+  const f = Math.fround, h = f(gradientStep)
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const field = creekWater({ image, userData: { updateRects: new Map() } })
+  for (const time of [8, 90, 150, 355]) {
+    const stage = flowFraction(time)
+    const continuation = x => falls.y + falls.drop + .058 * (x - falls.x) + brinkLift(x - falls.x, stage)
+    for (const offset of [-h, 0, h]) for (const delta of [-1e-6, 0, 1e-6]) {
+      const x = f(falls.x + offset + delta), upper = x >= falls.x
+      const raw = u => f(field.level(u, falls.z, 0, time))
+      const tap = (u, wave = 0) => upper === (u >= falls.x) ? raw(u) + wave :
+        f(upper ? continuation(u) : falls.y)
+      const a = f(x - h), b = f(x + h)
+      const target = upper ? (continuation(b) - continuation(a)) / (2*h) : 0
+      const forward = upper ? (continuation(b) - continuation(x)) / h : 0
+      assert.ok(Math.abs((tap(b) - tap(a)) / (2*h) - target) < 3e-6)
+      assert.ok(Math.abs((tap(b) - raw(x)) / h - forward) < 3e-6)
+      assert.ok(target >= 0 && target < .22)
+      if (offset === 0) assert.ok((raw(b) - raw(a)) / (2*h) > 7)
+      if (!upper && b >= falls.x) {
+        assert.equal(tap(b, .01), tap(b))
+        assert.equal(tap(a, .01), tap(a) + .01)
+      }
+    }
+    // The last few tenths steepen as the current leaves its support.
+    // Both ends of the approach meet the unchanged survey continuously.
+    for (let i = 0; i < 70; i++) {
+      const x = falls.x + i / 100
+      const y = field.level(x, falls.z, 0, time)
+      assert.ok(Math.abs(y - continuation(x)) < .00001)
+      assert.ok(Math.abs(field.level(x + .01, falls.z, 0, time) - y) < .003)
+    }
+  }
+  const lip = t => field.level(falls.x, falls.z, 0, t)
+  assert.ok(lip(8) - lip(150) > .04)
+  assert.equal(lip(8), lip(355))
+})
+
+test('the last current texel of the pool cannot slow the launch over the brink', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  creekWater({ image, userData: { updateRects: new Map() } })
+  // Read the actual two encoded current texels straddling the brink.
+  const at = (falls.x - 3) * 5.625 + .25
+  const left = Math.floor(at - .5), right = left + 1
+  const velocity = i => {
+    const row = Math.floor((falls.z - 16) * 5.625 - .25)
+    const k = 4 * (192 + i + (creekTop + row) * image.width)
+    return [(image.data[k] - 128) / 80, (image.data[k + 1] - 128) / 80]
+  }
+  const low = velocity(left), high = velocity(right)
+  assert.ok(creekGLSL.includes(`if(p.x<${falls.x})at.x=${left + .5};`))
+  assert.ok(creekGLSL.includes(`at.x=${right + .5};`))
+  assert.ok(creekGLSL.includes(`float u=(at.x-${at})/${right + .5 - at};`))
+  assert.match(creekGLSL, /release=1\.-u\*u;/)
+  assert.ok(Math.abs(low[0] + (high[0] - low[0]) * (at - left - .5)) < .5)
+  for (let i = 0; i <= 32; i++) {
+    const u = i / 32
+    const x = falls.x + u * (right + .5 - at) / 5.625
+    const { vx, vz } = creekAt(x, falls.z)
+    assert.ok(Math.abs(-falls.speed + (high[0] + falls.speed) * u*u - vx) < .007)
+    assert.ok(Math.abs(high[1] * u*u - vz) < .007)
+  }
 })
 
 test('the fragment stencil keeps the original tap order and skips only fully solved heights', () => {

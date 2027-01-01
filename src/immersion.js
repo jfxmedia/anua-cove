@@ -82,6 +82,13 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
 }
 `
 export const undersideGLSL = `
+// At the open edge the swimmer can see past the ceiling. The return
+// ray and the exit ray both use the stored scene radiance directly.
+vec3 openEdgeLight(ivec2 pixel,float z,vec3 ray){
+ vec3 radiance=readLight(texelFetch(under,pixel,0).rgb);
+ float path=z/max(.1,-(mat3(viewMatrix)*ray).z);
+ return liquidPath(radiance,ray,path,eyeDepth);
+}
 // From below a wave the outside world is compressed into Snell's window.
 // Outside the critical angle the boundary reflects the underwater side.
 vec3 towardAir(vec3 n,vec3 incident,vec3 p,float distanceWet,float foam){

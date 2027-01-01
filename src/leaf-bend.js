@@ -4,11 +4,11 @@ import { clamp } from './coast.js'
 // One mode along the midrib and a faster torsional mode about it.
 // Exact damped spring transition for a fixed load during one water tick.
 // Cache its coefficients so steady rain needs no trig per blade per tick.
-function mode(omega, loss) {
+export function mode(omega, loss) {
   return { omega, loss, dt: 0, x: 0, v: 0 }
 }
 
-function swing(m, dt, rest, limit) {
+export function swing(m, dt, rest, limit) {
   if (m.dt !== dt) {
     const w = m.omega, d = m.loss * w, decay = Math.exp(-d * dt)
     const c = decay * Math.cos(w * dt), s = decay * Math.sin(w * dt) / w

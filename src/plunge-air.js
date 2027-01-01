@@ -92,7 +92,12 @@ vec4 plungeLayers(vec2 p,vec2 drift,float path,float tile){
  vec4 d=(vec4(.5,1.5,2.5,3.5)+4.*tile)*${layer};
  vec4 a=vec4(plungeSample(p+drift*d.x,tile).r,plungeSample(p+drift*d.y,tile).g,
              plungeSample(p+drift*d.z,tile).b,plungeSample(p+drift*d.w,tile).a);
- return a*clamp((path-d)/${layer}+.5,0.,1.);
+ // The atlas compresses extinction as q/(1+q). Recover contrast for
+ // the overhead view with a bounded approximation of the inverse.
+ // A few returning bubbles leave the gravel visible through all eight
+ // layers, while the dense core scatters strongly even in one layer.
+ vec4 extinction=a*(.48+.94*a);
+ return extinction*clamp((path-d)/${layer}+.5,0.,1.);
 }
 // A submerged eye can look sideways along a layer. Integrate only
 // the ray segment inside the cloud's world bounds and in front of

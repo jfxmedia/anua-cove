@@ -18,8 +18,8 @@ export const phoneGraphics = {
 // Caustics cover a fixed 32 × 40 m area regardless of view orientation.
 // Multiples of 8 keep the half-width ray grid integral at a 4:5 aspect.
 export const effectScales = Object.freeze({
-  full: Object.freeze({ mirror: 0.58, lighting: 0.69, caustics: 1280 }),
-  balanced: Object.freeze({ mirror: 0.44, lighting: 0.58, caustics: 1024 }),
+  full: Object.freeze({ mirror: 0.75, lighting: 0.69, caustics: 1536 }),
+  balanced: Object.freeze({ mirror: 0.5, lighting: 0.58, caustics: 1024 }),
   economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800 }),
 })
 
