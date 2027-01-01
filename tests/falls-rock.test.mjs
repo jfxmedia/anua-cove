@@ -160,6 +160,19 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   assert(lit.attributes.includes('shade'))
   const bindings = lit.textures.map((t) => t.name)
   for (const key of ['poolMap', 'albedo', 'normalTex', 'intertidal']) assert(bindings.includes(key))
+  // Wet grooves see the sky even in a leaf shadow. The solar disc is
+  // represented by the shadowed direct lobe, never by a second sky glint.
+  const desktop = makeSurface({ multisample: { value: true } }, textures, 'strata',
+    ['DOUBLE', 'LIMESTONE', 'TUFA', 'LOCAL_COLOR'])
+  for (const shader of [lit, program(desktop)]) {
+    assert.deepEqual(shader.textures.map(t => t.name), bindings)
+    assert.match(shader.fragment, /waterFresnel_/)
+    assert.match(shader.fragment,
+      /let (\w+) = stoneGap;\s*if \(\1 > 0f\) \{[^{}]*?(\w+) = 0f;\s*let \w+ = skyColor_\w+\(\(&\w+\), \(&\2\)\)/)
+  }
+  const cliff = makeSurface({ multisample: { value: false } }, textures, 'strata',
+    ['LIMESTONE', 'TUFA', 'CLIFF', 'LOCAL_COLOR', 'RANGE_FADE'])
+  assert.doesNotMatch(program(cliff).fragment, /stoneGap/)
   const limits = textureRequirements([lit])
   assert(limits.maxSampledTexturesPerShaderStage <= 16 && limits.maxSamplersPerShaderStage <= 16)
   assert.deepEqual(program(mesh.material.sunPass).attributes, ['position'])

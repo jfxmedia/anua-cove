@@ -1218,6 +1218,17 @@ ${groundShader}
     vec4 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur,0.);
     reflectedColor=mix(reflectedColor,coastColor.rgb,.85*coastColor.a);
    }
+  #elif defined(TUFA) && !defined(CLIFF)
+   // On the cascade, a shaded wet groove can still face a bright canopy
+   // opening. Only the direct GGX highlight above sees the sun disc.
+   // Keep the single air/water interface on the stone, and mask grazing
+   // facets with the same microfacet width as the wet substrate.
+   float ct,mu=sat(dot(n,v)),width=rough*rough;
+   float filmMask=2.*mu/(mu+sqrt(mix(width*width,1.,mu*mu)));
+   float fresnel=waterFresnel(mu,ct)*film*filmMask;
+   float stoneGap=skyAccess*smoothstep(-.08,.19,refl.y);
+   vec3 reflectedColor=fill*.36;
+   if(stoneGap>0.)reflectedColor=mix(reflectedColor,skyColor(refl,0.),stoneGap);
   #else
    float fres=pow(1.-sat(dot(n,v)),4.);
    float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);

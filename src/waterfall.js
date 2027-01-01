@@ -66,10 +66,11 @@ void main(){
  }
  bool curtain=!splash && !attached;
  // Launch time already stretches the pattern as a jet accelerates.
- // Match the median speed of the curtain and turn the fine bubbles
- // away from the larger folds so a glint cannot draw a white stripe.
+ // Vary the broad folds faster across the current than along it.
+ // Keep fine bubbles on their rotated moving chart; no
+ // texture or procedural stripe is locked to the waterfall in space.
  vec2 st=vec2(sheet.z,-sheet.w*(curtain?2.55:1.35));
- vec4 slopes=chopAt(st*(curtain?vec2(.94,.71):attached?vec2(1.14,.88):vec2(1.87,.55)))-.5;
+ vec4 slopes=chopAt(st*(curtain?vec2(1.28,.59):attached?vec2(1.36,.67):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
  vec2 poresUV=splash?st*vec2(2.74,.89):mat2(1.42,.86,-.86,1.42)*st;
  vec3 pores=foamAt(poresUV+fold*(splash?.069:.024)).rgb;
@@ -103,7 +104,7 @@ void main(){
      // The shared normal already contains the film's broad crest.
      // Soften the last wet sample without lighting each groove's rim.
      n=normalize(n+across*(.19*fold.x)+along*(.16*fold.y));
-     airFill=sat(foamAmount*load.z*(.58+.52*thread)*smoothstep(.02,.27,load.x));
+     airFill=sheetAir(sat(load.x),load.z,thread,foamAmount).y*smoothstep(.02,.27,load.x);
      cover=smoothstep(0.,.30,load.x)*(.94-.81*rim);
    }else{
      // Bend the margins only at a real tear. Dampen the fine normal
@@ -170,8 +171,13 @@ void main(){
  }
  vec3 beam=direct*lit;
  vec3 fill=ambient*sprayFill(shelter,vec3(0.,1.,0.));
- vec3 bank=fill*vec3(.19,.22,.135);
- float window=skyAccess(shelter,ray.xz)*smoothstep(.0,.46,ray.y);
+ // The same directional sky probe bounds diffuse light reflected
+ // from the surroundings. Look down to subdued wet rock, up to the
+ // foliage; neither horizon nor canopy is a constant bright colour.
+ float reflectedOpening=skyAccess(shelter,ray.xz);
+ float canopy=smoothstep(-.65,.40,ray.y);
+ vec3 bank=fill*mix(vec3(.22,.23,.205),vec3(.17,.23,.145),canopy)*(.68+.32*reflectedOpening);
+ float window=reflectedOpening*smoothstep(.0,.46,ray.y);
  // A downward ray or closed canopy has exactly zero sky weight.
  // skyColor samples explicit LODs, so the conditional needs no
  // implicit screen-space derivatives across the reflection boundary.
@@ -183,9 +189,16 @@ void main(){
  vec3 film=mix(ambient*sprayFill(shelter,n),fill,.33)*vec3(.68,.76,.69);
  film+=beam*back*(1.-.64*mass)*.19;
  float density=(.026+mass*(.046+.098*ridge))/ct;
- if(curtain)density=(.034+mass*(.103+.042*ridge))/ct;
+ // The clear, thin sheets have weak extinction. Concentrate the
+ // body scattering in the thicker folds, not in low-volume tails.
+ // Rational Beer-Lambert approximation retains the far-side rock.
+ if(curtain){
+   float tau=(.012+mass*(.067+.047*ridge))/ct;
+   density=tau/(1.+tau);
+ }
  if(attached){
-   density=(.023+.09*load.x)/ct;
+   float tau=(.008+.076*load.x)/ct;
+   density=tau/(1.+tau);
  }else if(drop){
    // Approximate the path through the curved bead with its local sphere.
    // A low, inverted sliver of canopy light comes through the far side.
