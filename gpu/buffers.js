@@ -2,6 +2,7 @@
 // the same compute pass before each independently culled view.
 import { instanceBatches, instanceStride } from './instances.js'
 import { tileBatches } from './tiles.js'
+import { rockDrawIndex } from '../src/rock-draw-order.js'
 
 export function geometryBuffers(device, gpuFoliage = false) {
   const tiles = tileBatches(device)
@@ -146,8 +147,10 @@ export function geometryBuffers(device, gpuFoliage = false) {
     let calls = 1
     if (mesh.isBatchedMesh) calls = tiles.draw(pass, mesh, count)
     else if (index) {
-      const wide = index.array instanceof Uint32Array
-      pass.setIndexBuffer(buffer(index, true), wide ? 'uint32' : 'uint16')
+      const drawIndex = batch?.forest?.planes ? index : rockDrawIndex(mesh, index, first, count)
+      if (drawIndex !== index) stats.rockIndexDraws = (stats.rockIndexDraws ?? 0) + 1
+      const wide = drawIndex.array instanceof Uint32Array
+      pass.setIndexBuffer(buffer(drawIndex, true), wide ? 'uint32' : 'uint16')
       if (batch?.forest?.planes) {
         pass.drawIndexedIndirect(batch.forest.draws, batch.forest.offset)
         stats.calls++

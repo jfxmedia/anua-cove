@@ -34,6 +34,7 @@ const width = Number(process.env.VIEW_WIDTH || 288)
 const height = Number(process.env.VIEW_HEIGHT || 560)
 const dpr = Number(process.env.DPR || 1)
 const reference = process.env.SEA_REFERENCE
+const rockOrder = process.env.ROCK_ORDER === '1'
 const capture = process.env.CAPTURE === '1'
 const parity = process.env.FRAME_PARITY === '1'
 assert(!parity || (!capture && !reference), 'Use a separate run for pixel checks')
@@ -188,7 +189,7 @@ try {
     await r.continue()
   })
   const started = performance.now()
-  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':'') + (seaProfile?'&seaProfile='+seaProfile:'') + (on?'&'+feature+'=1':''))
+  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':'') + (seaProfile?'&seaProfile='+seaProfile:'') + (on?'&'+feature+'=1':'') + (rockOrder?'&rockIndexOrder=1':''))
   await page.waitForFunction(() => document.body.dataset.ready === 'true')
   const startupMs = performance.now() - started
   assert.deepEqual(errors, [])
@@ -276,7 +277,7 @@ try {
     await page.evaluate(pair => window.setupSeaReplay(pair), pair)
   }
   console.log('configuration', JSON.stringify(config))
-  let frameIndex = 0
+  let frameIndex = 0, rockIndexDraws = 0
   for (const [name, x, z, yaw, pitch, t] of selected) {
     for (let frame = 0; frame < samples; frame++) {
       const input = { x: x - Math.sin(yaw) * frame * (name==='cove'?0:0.035), z: z - Math.cos(yaw) * frame * (name==='cove'?0:0.035), yaw: yaw + frame * (name==='cove'?0:0.008), pitch, t: t + 0.04 * frame, hour: 12, frameIndex: frameIndex++ }
@@ -294,8 +295,9 @@ try {
         await renderer.settle()
         const completedMs = performance.now() - start
         const row = workload[0]
+        row.rockIndexDraws = renderer.info.render.rockIndexDraws ?? 0
         if (proof) return { output:[renderer.domElement.width,renderer.domElement.height],
-          internal:document.querySelector('#internal').textContent, digest:await proof,
+          internal:document.querySelector('#internal').textContent, digest:await proof, rockIndexDraws:row.rockIndexDraws,
           draws:row.draws, triangles:row.triangles, passWork:row.passWork, renderPasses:counts.renderPasses }
         // Mapping is asynchronous. Do not imply a timestamp when unsupported.
         if (row.gpu) for (let j = 0; j < 100 && row.gpu.exposure === undefined; j++) await new Promise(r => setTimeout(r, 10))
@@ -305,6 +307,8 @@ try {
       assert.deepEqual(work.output, config.output)
       assert.equal(work.internal, config.internal)
       assert(work.draws > 0 && work.triangles > 0 && work.renderPasses > 0)
+      rockIndexDraws += work.rockIndexDraws
+      if (!rockOrder) assert.equal(work.rockIndexDraws, 0, 'Unexpected alternate rock draws')
       if (parity) {
         assert.deepEqual([work.digest.width,work.digest.height], config.output)
         results.push({ name, frame, input, ...work })
@@ -344,6 +348,9 @@ try {
     }
   }
   await page.evaluate(() => window.auditTimer?.dispose())
+  if (rockOrder) assert(rockIndexDraws > 0, 'Rock index trial inactive; check build and scenes')
+  config.rockIndexDraws = rockIndexDraws
+  console.log('Alternate rock draws:', rockIndexDraws)
   config.endTime = Date.now()
   // Frozen replays deliberately add GPU work between frames. Keep them
   // out of the complete-frame comparator and device workload gates.

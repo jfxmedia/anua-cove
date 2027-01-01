@@ -3,6 +3,7 @@ import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
+import { requestedRockOrders, installRockDrawOrder } from './rock-draw-order.js'
 import { rockSites } from './rock-sheets.js'
 import { registerRockTop } from './rock-top-foam.js'
 import { shellBed } from './strand.js'
@@ -19,6 +20,7 @@ function url(path) {
   return globalThis.anuaFiles?.[path] || './assets/' + path
 }
 export async function assets(progress, compressed) {
+  const rockOrders = requestedRockOrders()
   const meshes = {},
     tex = {}
   const models = [...Object.keys(wetAssets), 'tree', 'fern', 'calathea', 'arum']
@@ -182,6 +184,7 @@ export async function assets(progress, compressed) {
     jobs.push(async () => {
       const gltf = await loader.loadAsync(url((wetAssets[id]?.model || id) + '.glb'))
       const g = gltf.scene.children[0].geometry
+      if (rockOrders?.[id]) await installRockDrawOrder(id, g, rockOrders[id])
       const wet = wetAssets[id.replace(/-lo$/, '')]
       if (wet) {
         g.computeBoundingBox()
