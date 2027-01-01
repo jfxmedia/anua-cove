@@ -21,7 +21,8 @@ BASE = '30c94d3898d4843e0ff49b0abeed03b00a310881'
 ASSETS = Path('public/assets')
 SCANS = json.loads(Path(__file__).with_name('scans.json').read_text())
 GROUND = {
-    'sand': 'sand', 'dune': 'dune', 'earth': 'path', 'clay': 'clay',
+    # The paired beach layers now come from tools/beach-sand.mjs.
+    'earth': 'path', 'clay': 'clay',
     'humus': 'moss', 'duff': 'duff', 'bark': 'bark', 'selva': 'kapok',
     'ficus': 'banyan', 'strata': ['wetleaf', 'forest', 'mud', 'shell'],
 }

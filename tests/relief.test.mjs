@@ -2,8 +2,26 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
 
 const file = (name) => new URL('../public/assets/' + name, import.meta.url).pathname
+
+test('both beach scans meet at the same warm white without losing grain or growing the download', async () => {
+  let bytes = 0
+  for (const name of ['sand', 'dune']) {
+    const image = sharp(file(name + '.webp'))
+    const { width, height, channels } = await image.metadata()
+    assert.deepEqual([width, height, channels], [1024, 1024, 4])
+    const { channels: [red, green, blue, roughness] } = await image.stats()
+    for (const [channel, target] of [[red, 214], [green, 205], [blue, 190]]) {
+      assert(Math.abs(channel.mean - target) < 4, name + ' palette')
+      assert(channel.stdev > 5 && channel.stdev < 17, name + ' grain')
+    }
+    assert(roughness.mean > 210 && roughness.stdev > 4, name + ' dry surface')
+    for (const suffix of ['.webp', '-n.webp']) bytes += statSync(file(name + suffix)).size
+  }
+  assert(bytes < 2854602, 'beach maps exceeded the previous transfer size')
+})
 
 test('the packed height gradients agree with the signed normal image on both axes', async () => {
   // GL +Y points to the preceding source row. An inverted green channel or

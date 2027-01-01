@@ -11,6 +11,7 @@ import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
+import { checkBeachOptics } from './beach-optics-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import { checkRain } from './rain-check.mjs'
 import { checkFallsMirror } from './check-falls-mirror.mjs'
@@ -110,6 +111,7 @@ async function verifyIsland() {
   await checkSwashFront(compute)
   await checkBreakers(compute)
   await checkRefraction(compute)
+  await checkBeachOptics(compute)
   await checkAdaptiveWater(compute)
   await compute.close()
   const page = await open(true)

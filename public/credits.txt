@@ -34,10 +34,6 @@ https://polyhaven.com/a/calathea_orbifolia_01
   Rob Tuytel, Rico Cilliers                                                 calathea
 https://polyhaven.com/a/lambis_shell
   Kuutti Siitonen                                                           shell
-https://polyhaven.com/a/coast_sand_01
-  Rob Tuytel                                                                sand
-https://polyhaven.com/a/sand_01
-  Rob Tuytel                                                                dune
 https://polyhaven.com/a/forest_ground_04
   Rob Tuytel, Rico Cilliers                                                 earth
 https://polyhaven.com/a/brown_mud_02
@@ -486,6 +482,13 @@ POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
 
+Beach sand | ambientCG | CC0 1.0
+https://ambientcg.com/view?id=Ground057
+https://ambientcg.com/view?id=Ground060
+Smooth sand and shell-bearing sand by ambientCG. The 4K scans are filtered,
+graded and packed with dry roughness, height and relief by tools/beach-sand.mjs.
+https://docs.ambientcg.com/license/
+
 Island surface materials | Quixel Megascans via Fab | Fab Standard License
 https://www.fab.com/eula
 Plant pigments, tangent normals, bump detail, roughness and translucency
@@ -499,8 +502,6 @@ Banana - Leaf Fig | https://www.fab.com/listings/80bfd083-9d65-42b3-a816-4bb209d
 Banana Leaves | https://www.fab.com/listings/b3a3aa58-0e76-4833-b685-7218638a8f51
 Banyan Bark | https://www.fab.com/listings/7f005254-8cd3-4194-b5ae-dada270235b3
 Bird of Paradise | https://www.fab.com/listings/0b8e2a41-8e4d-447e-989a-68ddc08256a6
-Coral Beach Sand | https://www.fab.com/listings/4043122a-9799-4bce-a0a3-546df1b05802
-Coral Beach Sand | https://www.fab.com/listings/4d2eeaef-8b06-4bc3-af4c-f8944a398b79
 Coral Beach Sand | https://www.fab.com/listings/280571b5-d231-4bb9-b660-b3d8f655da0f
 Dry Fallen Leaves | https://www.fab.com/listings/cf0e09ac-8e22-42d9-89d2-a991b8cadc0f
 Dry Leaf Litter | https://www.fab.com/listings/b7469d4a-5e43-4ac3-8c7c-a653cd32188b
