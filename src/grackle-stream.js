@@ -38,7 +38,9 @@ export function streamBanks(b, player, t) {
   const bath = b.bathNeed >= 0.8 && b.wet < 0.1 && b.thirst < 0.95
   if (!bath && b.thirst < 0.75) return sites
   for (const { side, center, patch } of shores) {
+    // No remote knowledge of today's waterline from the lee shore.
     const { z } = patch
+    if ((patch.x - b.position.x) ** 2 + (z - b.position.z) ** 2 > 20 ** 2) continue
     // +side points into the stream. Seek a foothold suitable for the
     // breast or just the ankles, accounting for tide and upstream flow.
     let outer = 1.95, inner = 0.48

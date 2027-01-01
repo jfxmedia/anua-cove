@@ -778,6 +778,9 @@ try {
     const { water, swash } = view
     const samples = [], positions = []
     const spray = water.waterScene.getObjectByName('Water spray')
+    const lowland = view.canopyBirds.birds.slice(4)
+    if (!lowland.some(b => b.species === 'tanager') || !lowland.some(b => b.species === 'trogon'))
+      throw Error('Missing lowland forest pairs')
     let mist = false, lifted = 0, foam = 0, submerged = 0, attached = 0, knots = 0
     const sheet = water.waterScene.getObjectByName('Spring waterfall')
     const [x, z, yaw, pitch] = pose
@@ -786,6 +789,11 @@ try {
       anua.frame(x + 2 * offset, z + offset, yaw + .8 * offset, pitch, time, 12)
       await renderer.settle()
       if (renderer.info.render.calls < 10) throw Error('Missing jungle scenery')
+      if (swash.sectors.cove || !(swash.spring.time > time - .026))
+        throw Error('Unexpected beach or sleeping stream at the falls')
+      for (const group of [view.canopyBirds, view.grackle, view.sanderlings, view.riverBirds, view.seabirds])
+        if (group.birds.some(b => !Number.isFinite(b.senses?.alarm + b.senses?.wind)))
+          throw Error('Lost bird sensory bindings after seek')
       samples.push(swash.level(strike, centerZ, time))
       if (!sheet?.material.visible || !sheet.geometry.drawRange.count)
         throw Error('Missing spring waterfall')

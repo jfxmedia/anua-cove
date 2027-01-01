@@ -9,6 +9,26 @@ Kingfisher, Great Kiskadee, Blue-gray Tanager and Gartered Trogon.
 The [Carib Grackles](GRACKLE.md) draw on the Lesser Antilles and Trinidad
 and Tobago. Anua combines these Caribbean habitats on one island.
 
+## How the birds notice each other
+
+The [species audit](WILDLIFE-AUDIT.md) describes the previous behavior.
+The shared [senses](../src/bird-senses.js) sample local activity ten times
+per simulation second. A nearby bird can hear a startle through cover.
+It cannot learn where a flockmate ate without a sight line. A meal gives
+an observer a fading lead, not a guaranteed catch. Each species still
+decides whether to interrupt a meal, move or go back to sleep. Thresholds
+are simulation choices, not measured flight distances.
+
+A second pair of tanagers and a second pair of trogons can now live
+in the lowland woods. Grackles search beyond the original cove; river birds
+still need suitable banks and the shore flock needs surveyed sand.
+A real landing surface can be fixed even when the choice changes.
+A pelican looking for bait does not imply an offshore fish simulation.
+Brief airborne rest is an analogy from [Great Frigatebird tracking](https://www.nature.com/articles/ncomms12468),
+not a measured schedule for Magnificent Frigatebirds.
+
+## Design approach
+
 Start with a question about the animal. Use field evidence to decide what it
 needs and game research to decide how to simulate it. Follow the
 [Carib grackle](GRACKLE.md) for the first working example. These are bookmarks,
@@ -188,7 +208,7 @@ retains the early encounter. All stations use the verification seed.
 - `writes` and `tints` count changed transform and colour attributes
   per update across instanced birds. WebGPU can skip actual transfers for
   culled draws. The five grackles use individual skeletons and suspend
-  beyond 124 m from the cove centre, resuming inside 114 m. A return
+  when all are distant, resuming as a resident comes back into range. A return
   preserves the flock’s perches, feeding memory and pauses between calls.
 
 ## Before adding a species

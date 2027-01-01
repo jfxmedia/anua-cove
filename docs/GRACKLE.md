@@ -264,8 +264,9 @@ and [moving-perch experiments with pigeons](https://www.frontiersin.org/journals
 Their timing and extent are estimates for a Carib grackle.
 
 [shore-bird.js](../src/shore-bird.js) steps at 60 Hz on the island clock.
-The home range is clipped to the first cove, both points and the lower
-trail, within 24 m of (−4.25, 2.25). [Flight planning](../src/grackle-flight.js)
+The original 24 m strand survey now sits inside a wider lowland range.
+New sites require ground at or below 4 m. The flight bounds use a 74 m
+radius from (−4.25, 2.25), clipped to ±45.5 m in X and −26…66 m in Z. [Flight planning](../src/grackle-flight.js)
 keeps control points inside that boundary, samples ground and rock clearance
 and tries different bends around trunks. For fairly level flights between
 branches or palms it first tries a shallow descent and a powered pull-up.

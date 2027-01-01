@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { head, section } from './spring-layout.js'
 import { land } from './coast.js'
 import { trunk } from './collisions.js'
 
@@ -95,7 +96,8 @@ export function riverPerches(env) {
   wood.setIndex(indices)
   env.add(wood, env.material('tree', ['DOUBLE', 'WOOD', 'LOCAL_COLOR'])).name = 'Creek hunting perches'
   const rocks = env.colliders.filter(o => o.kind === 'rock' && o.shape &&
-    o.z > 12 && o.z < 26 && o.x > 3 && o.x < 14.5)
+    o.z < 26 && ((o.z > 12 && o.x > 3 && o.x < 14.5) ||
+      (o.z > -2 && o.z <= 12 && Math.abs(o.x - section(o.z)) < 3.4)))
   return { hunting, lookouts, rocks }
 }
 
@@ -105,19 +107,23 @@ export function riverPerches(env) {
 export function riverLedges(rocks, habitat) {
   const rests = []
   for (const o of rocks) {
-    if (o.top < 0.64 || o.top > 2.65) continue
+    const estuary = o.z <= 12
+    const min = estuary ? head(o.z) + 0.22 : 0.62
+    if (o.top < min || o.top > 2.65) continue
     let best
     for (const dx of [0, -0.4, 0.4]) for (const dz of [0, -0.4, 0.4]) {
       const x = o.x + dx * o.rx, z = o.z + dz * o.rz
       const height = o.shape.height
       const y = height(x, z)
-      if (!(y > (best?.y ?? 0.62)) || y < habitat.bed(x, z) + 0.05 ||
+      if (!(y > (best?.y ?? min)) || y < habitat.bed(x, z) + 0.05 ||
           habitat.surface(x, z) > y || habitat.blocked?.(x, y + 0.06, z)) continue
       const feet = [height(x - 0.025, z), height(x + 0.025, z),
         height(x, z - 0.025), height(x, z + 0.025)]
       if (feet.some(h => Math.abs(y - h) > 0.014)) continue
-      const yaw = z < 19 ? Math.atan2(7 - x, 16 - z) : Math.atan2(11.3 - x, 22 - z)
-      best = { x, y, z, yaw, type: 'rock', refuge: true }
+      const yaw = z < 19 ? Math.atan2(section(z) - x, 0) : Math.atan2(11.3 - x, 22 - z)
+      // The estuary is a watch post, not a spawning point. Hunt here
+      // only if the live school moves within reach.
+      best = { x, y, z, yaw, type: 'rock', refuge: !estuary }
     }
     if (best && !rests.some(p => Math.hypot(p.x - best.x, p.z - best.z) < 1.4))
       rests.push(best)

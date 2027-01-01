@@ -37,15 +37,16 @@ function clear(f, habitat, mate, player) {
 
 // Look for a covered landing on the exit side of the loop. Keep the
 // old grip if the branch or its approach has become unsafe.
-function eatingPerch(f, habitat, mate, player) {
+function eatingPerch(f, habitat, mate, player, bird) {
   let best, score = -Infinity
-  for (const p of habitat.trogon) {
+  for (const p of bird.sites ?? habitat.trogon) {
     const dx = p.x - f.from.x, dz = p.z - f.from.z
     const across = dx * f.dz - dz * f.dx
     if (across * f.bend >= 0 || abs(across) > 2.6 || abs(across) < 0.25 ||
         abs(dx * f.dx + dz * f.dz) > 1.1 || abs(p.y - f.from.y) > 0.85 ||
         distance(p, player) < 5 || distance(p, mate) < 0.6 ||
         distance(p, mate.flight?.to ?? mate.site) < 0.6) continue
+    if (bird.reserved?.(p) || bird.senses?.crowding(p.x, p.y, p.z, 0.65) > 0) continue
     const value = p.cover - abs(abs(across) - 1.3)
     if (value > score) {
       best = p
@@ -68,7 +69,9 @@ export function excursion(b, to, t, habitat, mate, player, hunt = false) {
   const hop = !hunt && !b.air && b.small && b.site.twig && b.site.twig === to.twig &&
     length < 0.65 && abs(b.y - to.y) < 0.28
   const yaw = hunt ? b.yaw + (b.rand() - 0.5) * 1.4 : heading(b, to)
-  const span = hunt ? 1.6 + b.rand() * 2.1 : flat
+  // Tanagers flutter up from the branch, rather than making a long
+  // trogon pursuit. Keep the bill on the measured interception tick.
+  const span = !hunt ? flat : b.small ? 0.42 + 0.71 * b.rand() : 1.6 + b.rand() * 2.1
   const lift = hop ? 0.053 + 0.11 * length : min(1.7, 0.12 + 0.09 * span)
   const sign = b.rand() < 0.5 ? -1 : 1
   const f = {
@@ -81,7 +84,7 @@ export function excursion(b, to, t, habitat, mate, player, hunt = false) {
   for (const offset of hunt ? [0.32, -0.32] : hop ? [0] : [0.075, -0.09, 0, 0.23, -0.23]) {
     f.bend = sign * min(5, span) * offset * (hunt ? 1 : min(3.5, 1 + span / 13))
     if (!clear(f, habitat, mate, player)) continue
-    if (hunt) eatingPerch(f, habitat, mate, player)
+    if (hunt && !b.small) eatingPerch(f, habitat, mate, player, b)
     const speed = b.small ? 8.8 : 7.6
     const travel = (length + abs(f.bend) * 0.6) / speed
     // A short branch hop is ballistic. Flapping flights accelerate from
@@ -166,6 +169,7 @@ export function fly(b, t, dt) {
       b.carry = 'insect'
       b.insect = null
       b.events.strikes++
+      b.senses?.feed()
     }
   } else b.feed *= 1 - push
 }

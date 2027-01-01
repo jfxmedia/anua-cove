@@ -8,20 +8,39 @@ const { abs, atan2, cos, hypot, max, min, PI, sin } = Math
 const mix = (a, b, u) => a + (b - a) * u
 const tau = 2 * PI
 
+// No marine fish agents yet: model the visibility of two shifting patches
+// of offshore forage statistically. Never consume the freshwater mollies or
+// report a catch on the strength of a visual cue. Search on daylight passes.
+function baitCue(b, t, hour, wind) {
+  if (isNight(hour) || b.z > -30) return 0
+  const dx = abs(b.x) - (54 + 22 * sin(0.037 * t))
+  const dz = b.z + 71 + 16 * cos(0.048 * t + Math.sign(b.x))
+  return smooth(34, 8, hypot(dx, dz)) * (1 - 0.44 * smooth(0.92, 1.3, wind.x)) *
+    (1 - 0.32 * (b.senses?.overcast ?? 0))
+}
+
 // Fly between drifting columns of lift. An inshore opportunity is more
 // likely on a breezy afternoon. The next climb is always well offshore.
 function seekLift(b, t, hour, wind, rand) {
   const afternoon = smooth(8, 14, hour) * smooth(18, 16, hour)
-  b.inshore = !b.inshore && !isNight(hour) && rand() < (0.35 + 0.48 * afternoon) * wind.x
+  const interest = t < b.followUntil ? 0.32 : 0
+  b.inshore = !b.inshore && !isNight(hour) && rand() < (0.35 + 0.48 * afternoon) * wind.x + interest
   b.cx = b.inshore ? 85 * (rand() - 0.5) : (b.x < 0 ? 1 : -1) * (65 + 88 * rand())
   b.cz = b.inshore ? -45 - 22 * rand() : -159 - 89 * rand()
+  // Panama mixed flocks: https://repository.si.edu/handle/10088/11744
+  // A recently observed pelican searching low over water is a reason
+  // to favor that sector, not to chase it inland or abandon lift mid-turn.
+  if (b.inshore && t < b.followUntil) {
+    b.cx = mix(b.cx, clamp(b.patchX, -60, 60), 0.78)
+    b.cz = mix(b.cz, clamp(b.patchZ, -90, -48), 0.78)
+  }
   b.radius = 10 + 5 * rand()
   b.turn = rand() < 0.5 ? -1 : 1
   b.until = 0
   b.beatAt = t + 4 + 9 * rand()
 }
 
-function soar(b, t, dt, hour, wind, rand) {
+function soar(b, t, dt, hour, wind, rand, pelican) {
   b.cx += dt * 0.75 * wind.y
   const dx = b.cx - b.x, dz = b.cz - b.z
   const d = hypot(dx, dz)
@@ -51,6 +70,30 @@ function soar(b, t, dt, hour, wind, rand) {
   b.nod = 0.12 + 0.14 * sin(0.56 * t) + 0.19 * lift
   b.blink = smooth(0.993, 1, cos(1.27 * t))
   b.state = lift > 0.9 ? 'climb' : b.flap > 0.2 ? 'flap' : 'glide'
+  if (t >= b.scanAt) {
+    b.scanAt = t + 0.24
+    const reach = (95 + 85 * (b.senses?.daylight ?? 1)) * (1 - 0.36 * (b.senses?.mist ?? 0))
+    if (!isNight(hour) && pelican.search > 0.32 && distance(b, pelican) < reach &&
+        abs(angle(b.yaw, heading(b, pelican))) < 2.45) {
+      b.patchX = pelican.x
+      b.patchZ = pelican.z
+      b.followUntil = t + 32
+    }
+  }
+  if (!isNight(hour) && t < b.followUntil) {
+    const bearing = angle(b.yaw, atan2(b.patchX - b.x, b.patchZ - b.z))
+    b.look = mix(b.look, clamp(bearing, -0.94, 0.94), smooth(1.9, 0.8, abs(bearing)))
+    b.nod += 0.18
+  }
+  // https://www.nature.com/articles/ncomms12468
+  // Short quiet bouts only during a sustained nocturnal climb. This is a
+  // proxy from Great Frigatebird EEG, not a measured Magnificent sleep rate.
+  const quiet = isNight(hour) && b.lift > 0.96 && b.pitch < 0 && !b.flap && t < b.until - 1
+  if (!quiet) b.quietSince = t
+  b.sleep = quiet ? smooth(4, 4.6, t - b.quietSince) * smooth(8.5, 7.9, t - b.quietSince) : 0
+  b.look *= 1 - b.sleep
+  b.nod *= 1 - b.sleep
+  b.blink = max(b.blink, b.sleep)
   if (b.until && t >= b.until) seekLift(b, t, hour, wind, rand)
 }
 
@@ -88,6 +131,8 @@ function closing(player, p, d = distance(player, p)) {
 // the other birds. No camera input and no relocation on leaving the beach.
 export function seabirdFlight(posts, water, showcase = true) {
   const caps = posts.filter(p => !p.broken)
+  // If the last usable piling is lost, keep flying past the jetty.
+  const landmark = caps[0] ?? posts[0]
   const b = { species: 'pelican', wet: 0 }
   const frigate = { species: 'frigatebird', wet: 0, air: 1 }
   const wind = {}, lead = new Vector3(), trail = new Vector3(), p = new Vector3()
@@ -98,12 +143,29 @@ export function seabirdFlight(posts, water, showcase = true) {
     startle = trip = last = null
     waryUntil = 0
     Object.assign(b, { phase: 0, blink: 0, look: 0, nod: 0, preen: 0, gape: 0, bank: 0,
-      stretch: 0, alert: 0,
+      stretch: 0, alert: 0, sleep: 0, search: 0, scanAt: 0, cue: 0, baitUntil: -Infinity,
       pitch: 0, air: 1, glide: 1, open: 1, crouch: 0, site: null, state: 'approach',
       events: { landings: 0, departures: 0, alarms: 0, passes: 0 } })
   }
 
-  function departFrom(site, t, passing, alarm = false) {
+  // Disturbance: https://pubs.usgs.gov/publication/70031465
+  // Choose among actual usable caps. Favor a fresh one, but a swimmer
+  // or another bird on its approach can outweigh that preference. Test
+  // again before braking: the coast may change during a long circuit.
+  function chooseCap(site, player) {
+    let best = -Infinity, chosen
+    for (const cap of posts) {
+      if (cap.broken) continue
+      const room = distance(player, cap)
+      const pressure = b.senses?.crowding(cap.x, cap.top, cap.z, 1.5) ?? 0
+      const merit = smooth(5, 12, room) * 2 - pressure * 3 +
+        (cap === site ? 0 : 0.48) + 0.4 * cap.top * wind.x - (closing(player, cap, room) ? 2 : 0)
+      if (merit > best) { best = merit; chosen = cap }
+    }
+    return chosen ?? landmark
+  }
+
+  function departFrom(site, player, t, passing, alarm = false) {
     // Trade sides after each trip, even after a refused landing. The
     // incoming and outgoing legs can meet without stopping on the post.
     // Give the whole jetty a wide berth after a flush or repeated
@@ -111,7 +173,7 @@ export function seabirdFlight(posts, water, showcase = true) {
     const detour = alarm || (passing && t < waryUntil) ? 1.2 + rand()
       : passing ? 0 : 0.12 + 0.51 * rand()
     if (alarm || passing) waryUntil = t + 100
-    trip = crossing(site, site === caps[0] ? caps[1] : caps[0], side, rand, wind, passing, detour)
+    trip = crossing(site, chooseCap(site, player), side, rand, wind, passing, detour)
     trip.start = t + (passing ? 0 : 0.44)
     if (!passing) b.events.departures++
   }
@@ -120,21 +182,34 @@ export function seabirdFlight(posts, water, showcase = true) {
     const age = t - landed
     const d = distance(player, b.site)
     const alarm = closing(player, b.site, d) || (startle && distance(startle, b.site) < 9)
-    if (alarm || (!night && t >= depart)) {
-      if (alarm) b.events.alarms++
-      departFrom(b.site, t, false, alarm)
+    if (alarm || b.site.broken || (!night && t >= depart)) {
+      if (alarm) {
+        b.events.alarms++
+        b.senses?.flush()
+      }
+      b.sleep = 0
+      departFrom(b.site, player, t, false, alarm)
       trip.prep = { preen: b.preen, look: b.look, nod: b.nod, open: b.open,
         stretch: b.stretch, gape: b.gape, crouch: b.crouch, alert: b.alert }
       b.blink = 0
       b.state = 'launch'
       return
     }
-    const near = !night && d < 10.5
-    b.alert += ((near ? 1 : 0) - b.alert) * dt * (near ? 7 : 1.3)
+    const near = d < (night ? 7.4 : 10.5)
+    const listening = (b.senses?.alarm ?? 0) > 0.22
+    // Short watch bouts interrupt the long night roost; an audible
+    // warning from a neighbor wakes the bird without echoing an alarm.
+    const awake = near || listening || (night && age > 3 && age % b.bout < 1.4)
+    b.sleep = night && !awake ? 1 : 0
+    b.alert += ((awake ? 1 : 0) - b.alert) * dt * (awake ? 7 : 1.3)
     if (near) {
       b.targetLook = clamp(angle(b.yaw, heading(b, player)), -1.26, 1.26)
       b.targetNod = -0.15
       nextLook = t + 1.6
+    } else if (awake) {
+      b.targetLook = 0.81 * sin(t * 1.64)
+      b.targetNod = -0.08
+      nextLook = t
     } else if (night) {
       b.targetLook = -0.28
       b.targetNod = 0.39
@@ -155,10 +230,10 @@ export function seabirdFlight(posts, water, showcase = true) {
     b.gape = b.stretch * smooth(0.36, 0.94, stretch) * smooth(1.91, 1.19, stretch)
     b.look += (b.targetLook - b.look) * min(1, 4.6 * dt)
     b.nod += (b.targetNod - b.nod) * min(1, 3.9 * dt)
-    b.blink = night ? 1 : smooth(0.995, 1, cos(1.83 * t))
+    b.blink = b.sleep ? 1 : smooth(0.995, 1, cos(1.83 * t))
     b.open = 0.58 * smooth(0.54, 0, age)
     b.crouch = 0.76 * sin(PI * clamp(age / 0.41))
-    b.state = night ? 'rest' : near ? 'watch' : b.preen > 0 ? 'preen'
+    b.state = b.sleep ? 'rest' : awake ? 'watch' : b.preen > 0 ? 'preen'
       : b.stretch > 0 ? 'stretch' : 'perch'
   }
 
@@ -185,10 +260,14 @@ export function seabirdFlight(posts, water, showcase = true) {
     const range = length - speed * start
     // Choose the fly-through before committing to a flare. A swimmer
     // arriving during the flare can still flush the bird on touchdown.
-    if (!f.bypass && range < 39 && range >= 22 &&
-        (closing(player, to) || (startle && distance(startle, to) < 9))) {
-      f.bypass = true
-      b.events.passes++
+    if (!f.bypass && range < 39 && range >= speed * brake * 0.5) {
+      const direct = closing(player, to) || (startle && distance(startle, to) < 9)
+      if (direct || to.broken || b.senses?.crowding(to.x, to.top, to.z, 1.2) > 0.4) {
+        if (direct) b.senses?.flush()
+        f.bypass = true
+        f.bypassAt = t
+        b.events.passes++
+      }
     }
     if (f.bypass) left -= brake * 0.5
     const slow = f.bypass ? 0 : max(0, brake - left) ** 2 / (2 * brake)
@@ -223,18 +302,29 @@ export function seabirdFlight(posts, water, showcase = true) {
     const skim = 0.62 + max(-0.08, sea) + 0.7 * abs(b.bank) + 0.32 * rowing
     const cruise = mix(skim, 4.6 + 1.64 * sin(0.22 * t + f.offset) + wind.x, offshore)
     const out = f.passing ? 3.7 : from.top + 0.78 * smooth(0, 0.83, elapsed)
-    const arrival = f.bypass ? 3.7 : to.top + 0.59 * smooth(0, 0.91, left)
+    // A late obstruction can appear after descent has begun. Ease back
+    // up instead of snapping to the fly-through altitude.
+    const arrival = f.bypass ? mix(to.top + 0.59, 3.7, smooth(0, 0.85, t - f.bypassAt))
+      : to.top + 0.59 * smooth(0, 0.91, left)
     b.y = mix(mix(cruise, out, smooth(19, 0, s)), arrival, smooth(22, 0, rem))
     b.crouch = b.preen = b.blink = 0
     b.stretch = b.gape = b.alert = 0
     b.look = 0.16 * sin(1.75 * t) * b.air
-    b.nod = 0.23 * b.glide * b.air
+    if (t >= b.scanAt) {
+      b.scanAt = t + 0.22
+      b.cue = baitCue(b, t, hour, wind)
+      // A dense, recent patch can shorten the next loafing stop. Gusts,
+      // poor visibility and nightfall make a return trip less attractive.
+      if (b.cue > 0.65) b.baitUntil = t + 46 * b.cue
+    }
+    b.search += (b.cue - b.search) * dt * 3
+    b.nod = (0.23 * b.glide + 0.28 * b.search) * b.air
     b.state = f.bypass && rem < 39 ? 'pass' : left < 6 ? 'approach'
       : launch > 0 ? 'launch' : b.glide > 0.75 ? 'glide' : 'flap'
     if (left > 0) return
     side = -f.side
     if (f.bypass) {
-      departFrom(to, t, true)
+      departFrom(to, player, t, true)
       return
     }
     trip = null
@@ -246,10 +336,13 @@ export function seabirdFlight(posts, water, showcase = true) {
     b.site = to
     b.air = b.bank = b.pitch = 0
     landed = nextLook = t
+    b.bout = 14 + 3 * wind.x + abs(wind.y) * 2
     // Roost studies found more loafing around midday and higher activity
     // early and late. Only the shape of that pattern is used here.
     const midday = smooth(7, 12, hour) * smooth(18, 13, hour)
-    depart = t + 13 + 2 * midday + rand() * (14 + 4 * midday)
+    const opportunity = isNight(hour) ? 0 : smooth(t, t + 30, b.baitUntil)
+    depart = t + 13 + 2 * midday + rand() * (14 + 4 * midday) +
+      6 * smooth(1.08, 1.3, wind.x) - 4 * opportunity
     b.groomAt = 3 + 7 * rand()
     b.stretchAt = rand() < 0.56 ? b.groomAt + 5.6 : Infinity
   }
@@ -263,10 +356,11 @@ export function seabirdFlight(posts, water, showcase = true) {
       offshoreWind(t, wind)
       thermalRand = rng(250784 + seed)
       Object.assign(frigate, { x: 92, y: 44, z: -121,
-        yaw: -1.96, pitch: 0, bank: 0, steer: 0, lift: 0, inshore: true })
+        yaw: -1.96, pitch: 0, bank: 0, steer: 0, lift: 0, inshore: true, sleep: 0,
+        quietSince: t, scanAt: t, followUntil: -Infinity })
       seekLift(frigate, t, hour, wind, thermalRand)
       side = -1
-      trip = crossing(caps[1], caps[0], side, rand, wind)
+      trip = crossing(caps[1] ?? landmark, opening ? landmark : chooseCap(null, player), side, rand, wind)
       trip.start = t + (opening ? 11.5 : trip.duration * (0.54 + 0.24 * rand())) - trip.duration
       last = t - tick
     }
@@ -275,7 +369,7 @@ export function seabirdFlight(posts, water, showcase = true) {
     while (last + tick <= t + 1e-7) {
       last += tick
       offshoreWind(last, wind)
-      soar(frigate, last, tick, hour, wind, thermalRand)
+      soar(frigate, last, tick, hour, wind, thermalRand, b)
       if (trip) flight(last, tick, player, hour)
       else perch(last, tick, player, night)
       startle = null

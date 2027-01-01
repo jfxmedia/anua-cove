@@ -59,9 +59,9 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     return y
   }
 
-  function clearGround(x, z) {
+  function clearGround(x, z, y = bed(x, z)) {
     if (!contains(x, z) || z < shore(x) - 0.4) return false
-    const y = bed(x, z)
+    if (expanded && y > 4) return false
     for (const o of nearby(colliders, x, z)) {
       if (o.shape) {
         if (o.shape.height(x, z) > y + 0.015) return false
@@ -102,8 +102,8 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     blocked,
     spring: expanded.spring,
     canopy: expanded.canopy?.length ? canopyIndex(expanded.canopy) : null,
-    perches: rangePerches(perches, blocked),
-    patches: rangePatches(clearGround, bed, blocked, branches),
+    perches: rangePerches(perches, blocked, bed),
+    patches: rangePatches(clearGround, bed, blocked, branches, true),
     range: rangeRadius,
     largeAnimals: new Set(),
   }
@@ -173,6 +173,8 @@ export class ShoreBird {
     this.sightings = new Map()
     this.crop = new Map()
     this.inspectAt = this.retryAt = -Infinity
+    this.nextRoute = this.exit = null
+    this.missedRoutes = 0
     this.landingFold = 0
     this.sightAt = -Infinity
     this.seesPlayer = true
@@ -224,6 +226,7 @@ export class ShoreBird {
     if (state === 'walk' || state === 'hop' || state === 'retreat') this.headTimer = 0
     if (this.pry) this.pry = this.rake = this.gape = 0
     this.state = state
+    this.nextRoute = null
     this.age = 0
     this.decision = time
     if (state === 'peck') {
@@ -238,11 +241,11 @@ export class ShoreBird {
     return this.level(x, z, t) - this.habitat.bed(x, z)
   }
 
-  ground(x, z, t) {
+  ground(x, z, t, y = this.habitat.bed(x, z)) {
     return (
-      this.habitat.clearGround(x, z) &&
-      this.water(x, z, t) < 0.006 &&
-      peerClear(this, { x, y: this.habitat.bed(x, z), z })
+      this.habitat.clearGround(x, z, y) &&
+      this.level(x, z, t) - y < 0.006 &&
+      peerClear(this, { x, y, z })
     )
   }
 
@@ -259,11 +262,11 @@ export class ShoreBird {
       const r = panic || wet || occupied ? 0.6 + this.random() * 1.8 : 0.2 + this.random() * 0.95
       const x = origin.x + Math.sin(a) * r,
         z = origin.z + Math.cos(a) * r
-      if (!this.ground(x, z, t)) continue
-      if (this.habitat.range && this.patch !== home && !wet && this.habitat.bed(x, z) < 0.16) continue
+      const y = this.habitat.bed(x, z)
+      if (!this.ground(x, z, t, y)) continue
+      if (this.habitat.range && this.patch !== home && !wet && y < 0.16) continue
       const d = Math.hypot(x - player.x, z - player.z)
       if (d < (panic ? 2.1 : 1.55)) continue
-      const y = this.habitat.bed(x, z)
       if (this.habitat.range && !wet && landingRoom(this, { x, y, z }, player, 0.75, -0.6) < 0) continue
       const safety = panic ? Math.min(d, 4) : wet ? (y - p.y) * 4 : 0
       const s =
@@ -285,13 +288,38 @@ export class ShoreBird {
 
   depart(player, t, reason) {
     if (t < this.retryAt) return false
-    for (const { site, goal } of destinations(this, player, t, reason).slice(0, 5)) {
-      if (!this.launch(site, player)) continue
-      this.intent = goal
-      return true
+    // Spread routine flight planning across fixed ticks. A single dense
+    // crown used to trigger up to 15 swept routes in one render frame.
+    // Immediate escapes still preempt the queue and try all five choices.
+    const routine = reason === 'move' && this.habitat.canopy
+    const choices = routine && this.nextRoute ? this.nextRoute :
+      destinations(this, player, t, reason).slice(0, 5)
+    // If foliage boxes us in, consider our last proven way out of the
+    // tree, not just the best feeding sites. Never return to a wet patch.
+    if (routine && !this.nextRoute && this.missedRoutes && this.exit) {
+      const site = this.exit.site
+      if ((!this.day.roost || site.type === 'palm') &&
+        (site.type !== 'sand' || this.ground(site.x, site.z, t)))
+        choices.unshift({ site, goal: this.day.roost ? 'roost' : site.type === 'sand' ? 'forage' : 'watch' })
     }
-    // Let the foliage move before sampling fifteen blocked routes again.
-    if (this.habitat.canopy) this.retryAt = t + 0.22
+    this.nextRoute = null
+    while (choices.length) {
+      const { site, goal } = choices.shift()
+      // Another bird may claim a grip while we consider the previous one.
+      if (routine && (!peerClear(this, site) || landingRoom(this, site, player, 2) < 0 ||
+        (this.senses?.crowding(site.x, site.y, site.z, 0.9) ?? 0) > 0.5 ||
+        this.level(site.x, site.z, t) > site.y + 0.006)) continue
+      if (this.launch(site, player)) {
+        this.intent = goal
+        return true
+      }
+      if (routine && choices.length) {
+        this.nextRoute = choices
+        return false
+      }
+    }
+    if (routine) this.missedRoutes++
+    else if (this.habitat.canopy) this.retryAt = t + 0.22
     return false
   }
 
@@ -324,6 +352,8 @@ export class ShoreBird {
     flight.grip = this.support ?? this.site
     this.pivot = 0
     this.flight = flight
+    this.nextRoute = null
+    this.missedRoutes = 0
     this.target = this.site = this.support = this.anchor = null
     if (!this.display && this.sinceLanding > 0.16 && !this.landing) this.phase = 0
     this.headPitch = this.bound = this.hopLift = 0
@@ -353,6 +383,11 @@ export class ShoreBird {
     const { to } = this.flight
     const p = this.position
     this.site = to.type === 'sand' ? null : to
+    this.exit = null
+    if (to.type === 'branch' && this.habitat.canopy && !this.flight.diverted) {
+      const { from, source, a, b, rise } = this.flight
+      this.exit = { site: source ?? { ...from, type: 'sand', patch: this.patch }, a: b, b: a, rise }
+    }
     this.headTimer = 0
     if (to.sample) {
       this.pin(t)
@@ -430,6 +465,7 @@ export class ShoreBird {
       this.ripeAt.set(this.site, t + 54 + this.motion() * 32)
       this.crop.set(this.site, { ripe: false, time: t })
       this.events.fruit++
+      this.senses?.feed()
     }
     if (time > 0.78) this.feedAt = Infinity
   }
@@ -477,7 +513,7 @@ export class ShoreBird {
     if (d < 0.03 || this.age >= this.decision) {
       this.target = null
       this.speed = 0
-      if (retreat || wet) this.setState('scan', 0.55 + this.random())
+      if (retreat || wet || this.day.roost) this.setState('scan', 0.55 + this.random())
       else this.setState('peck', 0.26 + this.random() * 0.15)
       return
     }
@@ -571,6 +607,8 @@ export class ShoreBird {
   updateDay(time, player, hour) {
     const wasRoosting = this.day.roost
     this.day = activity(hour)
+    // Cloud cover reduces midday shade seeking and the length of the rest.
+    this.day.shade *= 1 - 0.6 * (this.senses?.overcast ?? 0)
     this.night = this.day.dark
     if (this.time === null) {
       this.nextCall += time
@@ -596,6 +634,8 @@ export class ShoreBird {
       this.nextWater = time + 5 + 14 * this.wash()
     }
     if (wasRoosting !== this.day.roost && this.state !== 'flight') {
+      this.nextRoute = null
+      this.missedRoutes = 0
       this.groomAt = Infinity
       // Unfold from sleep before taking off, even after a clock jump.
       if (this.site || this.state === 'scan')
@@ -607,7 +647,8 @@ export class ShoreBird {
     const random = this.gaze
     const flying = this.state === 'flight'
     const peck = this.state === 'peck'
-    const resting = this.night && this.site?.type === 'palm'
+    const resting = this.night && (this.site?.type === 'palm' ||
+      (this.site?.type === 'branch' && this.intent === 'roost'))
     // A recent close approach can leave a bird quietly watching from
     // overhead. Only extend the pause if the visitor is still visible
     // near the abandoned patch. Hunger and boldness shorten the wait.
@@ -790,7 +831,9 @@ export class ShoreBird {
     const high = this.site?.type === 'palm'
     const { threat, flee } = disturbance(this, player, t, dt)
     const social = observePeer(this, t, canSee)
-    this.alarm = clamp(this.alarm + social.alert)
+    // A nearby flush raises vigilance, including a brief waking watch,
+    // but doesn't supply a hidden player's location or relay the alarm.
+    this.alarm = Math.max(clamp(this.alarm + social.alert), 0.38 * (this.senses?.alarm ?? 0))
     this.look(dt, player, threat, social.look)
     if (this.state === 'flight') {
       if (this.habitat.range && this.checkApproach(t, player, rethinkGap(this, t))) this.age = dt
@@ -814,7 +857,10 @@ export class ShoreBird {
     }
     const wet = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : this.water(p.x, p.z, t) > 0.007
     if (flee || social.flee) {
-      if (this.escape(player, t, wet)) return
+      if (this.escape(player, t, wet)) {
+        if (flee) this.senses?.flush()
+        return
+      }
     }
     if (this.bankVisit && visitStream(this, dt, t, player)) return
     if (wet && this.state !== 'retreat') {
@@ -839,15 +885,35 @@ export class ShoreBird {
     if (this.site) this.feed(t)
     if (this.target) return this.walk(dt, t, wet, player)
     if (this.age < this.decision) return
-    if (this.day.roost && high) {
+    // A blocked path to the communal stand needn't leave a bird awake
+    // all night if it is already sheltered on a sturdy elevated branch.
+    const refuge = this.day.roost && this.missedRoutes >= 2 && this.site?.type === 'branch' &&
+      (this.intent === 'roost' || p.y > this.habitat.bed(p.x, p.z) + 0.8)
+    if (this.day.roost && (high || refuge)) {
       this.roost = this.site
       this.intent = 'roost'
       return
     }
     if (this.site || this.day.roost || givingUp(this, t)) {
+      if (this.day.roost && this.state === 'peck') this.setState('scan', 0.25)
       if (this.depart(player, t, 'move')) return
+      if (this.nextRoute) {
+        this.decision = this.age + 0.07
+        return
+      }
+      // A blocked ascent under dense leaves calls for a different launch
+      // point. Take a few safe steps, not endless retries from the same spot.
+      if (!this.site && this.day.roost && this.missedRoutes >= 2 && !wet) {
+        this.target = this.chooseGround(player, t, true)
+        if (this.target) {
+          this.pace = 0.8
+          this.hesitate = Infinity
+          this.setState('walk', 2.6)
+          return
+        }
+      }
       if (this.site || this.day.roost) {
-        this.decision = this.age + 0.75
+        this.decision = this.age + 0.75 + Math.min(6, this.missedRoutes * 0.85)
         return
       }
       this.effort *= 0.55

@@ -179,6 +179,8 @@ export function plant(env, trees) {
     distant.western('leaves' + id, x, y, z, s, a, tint)
     env.stampCrown?.(x, z, y + 1.06 * s, 0.42 * s)
     broadleafCanopy(env, id, x, y, z, s, a)
+    // Use the actual western wood, not the leaf proxy or a second scatter.
+    if (s >= 4) env.canopy?.western?.(x, y, z, s, a, env.meshes?.['tree' + id])
     // The scanned tree forks towards local -Z above the root flare.
     const lean = 0.042 * s,
       dx = -sin(a) * lean,

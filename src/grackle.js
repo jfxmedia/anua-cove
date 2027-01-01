@@ -1097,8 +1097,8 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
   const rigs = birds.map((b, i) => grackleRig(world, u, habitat.perches, i > 0, b.profile))
   const [brain, peer = null] = birds
   const [rig, companion = null] = rigs
-  // Keep a 100 m buffer outside every possible flight path. Once the
-  // player is deep inland the cove flock is beyond sight and hearing.
+  // Use each resident's actual position now that the flock can spread
+  // across both beaches. Keep the whole group awake near any one bird.
   // Retain the actual perches, depleted fruit and learned food patches.
   let distant = false
   function suspend(value) {
@@ -1132,11 +1132,12 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
     companion,
     // Register stable world-space actors here. Other grackles have their own social cues.
     largeAnimals: habitat.largeAnimals,
+    get active() { return !distant },
     reset,
     step(time, player, hour) {
       if (brain.time !== null && time < brain.time - 1e-9) reset()
-      const limit = habitat.range + (distant ? 90 : 100)
-      if ((player.x + 4.25) ** 2 + (player.z - 2.25) ** 2 > limit ** 2) {
+      const limit = distant ? 90 : 100
+      if (birds.every(({ position: p }) => (player.x - p.x) ** 2 + (player.z - p.z) ** 2 > limit ** 2)) {
         if (!distant) suspend(true)
         return
       }

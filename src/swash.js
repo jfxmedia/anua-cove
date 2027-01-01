@@ -249,6 +249,7 @@ export class Swash {
       this.atlas.needsUpdate = true
     }
     this.inland = false
+    this.atFalls = false
     this.window?.reset()
     this.pool?.reset()
     this.sand?.reset()
@@ -479,19 +480,34 @@ export class Swash {
     if (time < this.last) this.reset()
     // The plunge pool has its own clock above the fixed coastal grids.
     const finishing = this.creek?.advance(time, player, !!frame)
+    const asleep = this.inland
+    const wasAtFalls = this.atFalls
+    const fixedSleeping = !this.sectors.cove
+    this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
+    // The plunge pool has its own 60 Hz solve. At the bend even the
+    // nearest corner of the fixed sand grid is over 16 m away. Keep the
+    // lower stream moving, but park the western beach and its survey as
+    // on the ridge. Wake before reaching the creek/stream overlap.
+    if (!this.survey) {
+      const margin = wasAtFalls ? .75 : 0
+      this.atFalls = this.pages > 1 && !!player && !!this.creek &&
+        player.x >= 9.5 - margin && player.x <= 19 + margin &&
+        player.z >= 20.5 - margin && player.z <= 27 + margin
+      this.sectors.select(player, this.inland || this.atFalls)
+    }
+    // Without the beach work there is little to overlap. A late mesh
+    // reply otherwise costs a timer plus a second build on the same
+    // frame. Let the current frustum request the exact mesh locally.
+    const overlap = pipeline && !this.atFalls
     // Reconstruct the visible waterfall from the completed creek tick
     // while advancing the independent coastal grids on this thread.
     if (finishing) {
       frame.creek = finishing.then(valid => {
-        if (!valid || !pipeline) return valid
+        if (!valid || !overlap) return valid
         frame.falls = this.startFalls?.(time, player)
         return frame.falls?.join() ?? true
       })
-    } else if (pipeline && frame) frame.falls = this.startFalls?.(time, player)
-    const asleep = this.inland
-    const fixedSleeping = !this.sectors.cove
-    this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
-    if (!this.survey) this.sectors.select(player, this.inland)
+    } else if (overlap && frame) frame.falls = this.startFalls?.(time, player)
     const moved = this.window?.advance(player, time)
     const windowEnd = profile ? performance.now() : 0
     if (moved) this.writeWindow(hour)
@@ -530,9 +546,15 @@ export class Swash {
     if (this.pool && !this.sectors.cove) {
       // Only record the missed interval here. A fresh splash may need
       // the old air drained before the player returns.
-      if ((this.inland || shortReplay) && gap > wakeInterval + 0.005)
-        this.pool.sleepUntil = this.sand.sleepUntil = this.spring.sleepUntil = time - wakeInterval
-    } else if (this.pool) {
+      if ((this.inland || this.atFalls || shortReplay) && gap > wakeInterval + 0.005) {
+        this.pool.sleepUntil = this.sand.sleepUntil = time - wakeInterval
+      }
+      // A direct falls start can have a live stream but no beach clock.
+      if (!this.atFalls && this.spring.time != null && time - this.spring.time > wakeInterval + 0.005 &&
+          (this.inland || shortReplay || time - this.spring.time > replayLimit + 0.005))
+        this.spring.sleepUntil = time - wakeInterval
+    }
+    if (this.pool && (this.sectors.cove || this.atFalls)) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
       // The headlands and offshore boundary put the same basins to sleep
@@ -540,15 +562,16 @@ export class Swash {
       // the ridge wake budget there too. Keep short crossings continuous.
       const catchUp = asleep || (fixedSleeping && shortReplay) ? wakeInterval : replayLimit
       const start = profile ? performance.now() : 0
-      if (fixedSleeping) this.pool.wakeAir(time, catchUp)
-      const split = pipeline && this.basins?.start(time, catchUp)
-      const pool = !split && this.pool.advance(time, catchUp)
+      if (fixedSleeping && !this.atFalls) this.pool.wakeAir(time, catchUp)
+      const split = !this.atFalls && pipeline && this.basins?.start(time, catchUp)
+      const pool = !this.atFalls && !split && this.pool.advance(time, catchUp)
       const poolEnd = profile ? performance.now() : 0
-      if (fixedSleeping) this.sand.wakeAir(time, catchUp)
-      const sand = this.sand.advance(time, catchUp)
+      if (fixedSleeping && !this.atFalls) this.sand.wakeAir(time, catchUp)
+      const sand = !this.atFalls && this.sand.advance(time, catchUp)
       const sandEnd = profile ? performance.now() : 0
-      if (fixedSleeping) this.spring.wakeFoam(time, catchUp)
-      const stream = this.spring.advance(time, catchUp)
+      const streamBudget = wasAtFalls ? replayLimit : this.spring.sleepUntil > -Infinity ? wakeInterval : catchUp
+      if (fixedSleeping && !wasAtFalls) this.spring.wakeFoam(time, streamBudget)
+      const stream = this.spring.advance(time, streamBudget)
       const solved = profile ? performance.now() : 0
       if (profile) {
         profile.basinsMs += solved - start

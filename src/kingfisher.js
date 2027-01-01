@@ -24,7 +24,8 @@ function sight(b, hunt, habitat, t) {
     const depth = level - f.y
     if (depth < 0.01 || depth > 0.092 || level - habitat.surface(f.x, f.z) < 0.106) continue
     const cost = depth * 12 + 0.28 * yaw + 0.4 * abs(d - 1.02) + 0.7 * hypot(f.vx, f.vz)
-    if (cost < score) {
+    // A fish can be close in plan view but hidden behind a rock lip.
+    if (cost < score && clearLine(habitat, { x: b.x, y: b.y + 0.08, z: b.z }, f, t)) {
       score = cost
       best = f
     }
@@ -77,7 +78,7 @@ export function kingfisher(sites, habitat) {
   const b = { species: 'kingfisher', id: 0 }
   const refuges = sites.filter(p => p.refuge).sort((a, b) => a.y - b.y)
   const visited = new Map()
-  let danger, quietUntil, senseAt, wary, threat
+  let danger, quietUntil, senseAt, wary, threat, vigilAt, watchUntil, roostAttempt
   let random, since, until, scanAt, glance, tilt, flickAt, nextCall, nextMove, blinkAt
   let flight, target, dive, handle, lastAttempt, nextAlarm, fedUntil
 
@@ -107,6 +108,8 @@ export function kingfisher(sites, habitat) {
     visited.clear()
     danger = null
     wary = threat = false
+    vigilAt = Infinity
+    watchUntil = roostAttempt = -Infinity
     quietUntil = senseAt = fedUntil = lastAttempt = nextAlarm = t
     nextMove = t + (first.refuge ? 9 + 8 * random() : 12)
     nextCall = t + 4 + 8 * random()
@@ -137,22 +140,29 @@ export function kingfisher(sites, habitat) {
       danger = hunt.startle ?? { x: player.x, z: player.z }
       quietUntil = t + 31 + 17 * random()
     }
-    const seekRest = t < quietUntil || t < fedUntil
+    const seekRest = hunt.dusk || t < quietUntil || t < fedUntil
+    const memory = b.senses?.food
     const options = []
     for (const site of sites) {
+      if (hunt.dusk && !alarm && !rising && !site.refuge) continue
       if (site === b.site || (flight && site === flight.to && b.air > 0)) continue
+      if (site.type === 'rock' && !site.refuge && hunt.level?.(site.x, site.z, t) > site.y - 0.02) continue
       const room = distance(site, player), span = distance(b, site)
       if (room < (alarm ? 3 : 5.1) || (alarm && room < distance(b, player) && room < 7)) continue
       if (hunt.pair?.some(q => distance(site, q) < 0.55 && abs(site.y - q.y) < 0.6) ||
           hunt.neighbors?.some(q => distance(site, q.position) < 0.48 && abs(site.y - q.position.y) < 0.6)) continue
+      if ((b.senses?.crowding?.(site.x, site.y, site.z, 0.55) ?? 0) > 0) continue
       const exposed = danger && t < quietUntil && distance(danger, site) < 7.5
       const recent = max(0, (visited.get(site) ?? -Infinity) + 46 - t)
       const screened = seekRest && room < 19 &&
         !clearLine(habitat, { x: site.x, y: site.y + 0.08, z: site.z }, player, t)
-      const food = !site.refuge && hunt.fish.some(f => f.active && distance(site, f) < 1.85)
+      // A known fishing fork is a promising search area, not remote
+      // knowledge of whether the unseen shoal is still feeding there.
+      const food = !site.refuge && site.tx != null
       const cost = abs(span - (alarm ? 10 : 6)) * 0.22 + recent * 0.12 +
         (exposed ? 10 : 0) + (span < 2.2 ? 3 : 0)
-      const value = (seekRest ? (site.refuge ? 4.5 : 0) : (food ? 3.8 : 0)) +
+      const familiar = !seekRest && memory ? memory.strength * max(0, 1 - distance(site, memory) / 4) : 0
+      const value = 1.4 * familiar + (seekRest ? (site.refuge ? 4.5 : 0) : (food ? 3.8 : 0)) +
         (alarm ? min(room, 13) * 0.47 : 0) + (screened ? 4 : 0) + random() * 3.5 - cost
       options.push({ site, value })
     }
@@ -164,8 +174,11 @@ export function kingfisher(sites, habitat) {
       if (!f) continue
       visited.set(b.site, t)
       b.events.moves++
-      if (alarm) b.events.alarms++
-      if (b.catchId == null && (alarm || random() < 0.32))
+      if (alarm) {
+        b.events.alarms++
+        b.senses?.flush?.()
+      }
+      if (b.catchId == null && (alarm || (!hunt.dusk && random() < 0.32)))
         riverCall(b, t, alarm ? 'alarm' : undefined)
       flight = f
       b.strike = b.shake = 0
@@ -264,6 +277,7 @@ export function kingfisher(sites, habitat) {
     if (f.active && hypot(x - f.x, level - depth - f.y, z - f.z) < 0.038 && hunt.catchFish(f.id)) {
       b.catchId = f.id
       b.events.caught++
+      b.senses?.feed?.(f)
       handle = { large: f.length >= 0.05 }
     }
     hunt.impact(x, z, t, power, { kind: 'bird', vx: 0.48 * sin(yaw), vz: 0.48 * cos(yaw) })
@@ -308,13 +322,16 @@ export function kingfisher(sites, habitat) {
       wary = threat = true
       senseAt = t + 0.35
     }
+    const social = (b.senses?.alarm ?? 0) > 0.22
     if (b.state === 'dive') return plunge(t, dt, u, player, hunt)
     if (b.state === 'strike') {
       b.blink = 1
       if (u === 1) lift(t, player, false, hunt)
       return
     }
-    if (day && threat && t >= nextAlarm && b.swallow === 0 && depart(t, player, true, hunt)) return
+    // Do not stay asleep through a stone impact or a visitor at arm's reach.
+    const disturbed = threat && (day || distance(b, player) < 1.8 || !!hunt.startle)
+    if (disturbed && t >= nextAlarm && b.swallow === 0 && depart(t, player, true, hunt)) return
     if (b.state === 'handle') return eat(t, u)
     if (b.state === 'dry') {
       b.shake = sin(Math.PI * u) ** 2
@@ -327,6 +344,19 @@ export function kingfisher(sites, habitat) {
       return
     }
     if (!day) {
+      // Short, silent bouts of vigilance offset from the pair's roost.
+      if (vigilAt === Infinity) vigilAt = t + 39 + 36 * random()
+      if (t >= vigilAt || disturbed || social) {
+        if (t >= vigilAt || t > watchUntil) vigilAt = t + 39 + 36 * random()
+        watchUntil = t + 1.25
+      }
+      if (t < watchUntil) {
+        b.nod = mix(b.nod, -0.12, 0.15)
+        b.look = mix(b.look, 0, 0.12)
+        b.crouch *= 0.91
+        if (b.state !== 'vigil') state('vigil', t)
+        return
+      }
       b.nod = mix(b.nod, 0.07, 0.12)
       b.look = mix(b.look, 1.36, 0.08)
       b.crouch = mix(b.crouch, 0.58, 0.07)
@@ -334,9 +364,22 @@ export function kingfisher(sites, habitat) {
       if (b.state !== 'sleep') state('sleep', t)
       return
     }
-    if (b.state === 'sleep') {
+    vigilAt = Infinity
+    if (b.state === 'sleep' || b.state === 'vigil') {
       perch(b.site, t, 2.8)
       nextMove = t + 17
+    }
+    // An alarm is evidence of risk, not a sighting of the player. Break
+    // fixation and wait quietly; do not broadcast second-hand warnings.
+    if (social || hunt.dusk) {
+      if (b.state === 'focus') perch(b.site, t, 1.5)
+      if (hunt.dusk && !b.site.refuge && refuges.length && t >= roostAttempt && !social) {
+        depart(t, player, false, hunt)
+        roostAttempt = t + 5
+      }
+      b.look *= 0.86
+      b.nod = mix(b.nod, social ? -0.14 : 0.03, 0.12)
+      return
     }
     if (b.state === 'focus') {
       if (wary || !target.active || distance(b, target) > 2.02 || distance(target, player) < 3.8 ||
@@ -375,7 +418,10 @@ export function kingfisher(sites, habitat) {
       nextCall = t + 19 + 31 * random()
     }
     if (!wary && !b.site.refuge && t >= quietUntil && t >= fedUntil && t >= until && t > lastAttempt + 0.27) {
-      lastAttempt = t
+      // Wind-ruffled water and low light slow visual acquisition rather
+      // than changing the fish or faking missed collisions at the bill.
+      const haze = 1 - (b.senses?.daylight ?? 1) + (b.senses?.mist ?? 0)
+      lastAttempt = t + 0.55 * haze + 1.2 * max(0, (b.senses?.wind ?? 0.5) - 0.5)
       target = sight(b, hunt, habitat, t)
       if (target) state('focus', t, 0.59 + 0.7 * random())
     }

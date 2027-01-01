@@ -4,7 +4,7 @@ import { Ray, Triangle, Vector3 } from 'three'
 import { gust } from './palm-perch.js'
 
 const cell = (v) => Math.floor(v / 0.75)
-const key = (x, y, z) => x + 128 * (z + 128 * y)
+const key = (x, y, z) => x + 256 * (z + 256 * y)
 const pad = 0.235
 
 // The resting position is enough to index a frond. The bounds must include

@@ -1,5 +1,5 @@
 import { clamp, rng, smooth } from './coast.js'
-import { isNight } from './day.js'
+import { isNight, wrapHour } from './day.js'
 import { angle, distance, heading } from './grackle-flight.js'
 import { excursion, fly } from './canopy-flight.js'
 import { canopyCalls } from './canopy-calls.js'
@@ -32,10 +32,17 @@ function crops(sites) {
     crop.picked = floor(crop.offset + t / 360)
     return true
   }
+  // A successful strike depletes a local hunting patch for both species.
+  // This is an encounter estimate on real branches, not an insect solver.
+  const hunted = new Map()
+  function insects(site, t) {
+    return smooth(12, 65, t - (hunted.get(site.tree) ?? -Infinity))
+  }
   function reset() {
     for (const crop of fruit.values()) crop.picked = -Infinity
+    hunted.clear()
   }
-  return { ripeness, pick, reset, fruit }
+  return { ripeness, pick, reset, fruit, insects, hunted }
 }
 
 function watch(b, site, t, lull) {
@@ -63,6 +70,7 @@ function danger(b, player, habitat) {
   // A noisy walker through the understory is more threatening to a low
   // bird. High foliage can screen a passer-by even at close ground range.
   const limit = (b.small ? 6.1 : 8) + 1.85 * clamp(closing, 0, 3.7)
+    - 1.25 * (b.senses?.mist ?? 0) + 2 * (b.senses?.alarm ?? 0)
   return gap(b, player) < 2.75 ||
     (d + 0.94 * high < limit && habitat.visible(b, player))
 }
@@ -71,6 +79,7 @@ function notice(b, mate, t, player, calls) {
   if (t - b.alarmAt < 3) return
   b.alarmAt = t
   b.events.alarms++
+  b.senses?.flush()
   b.danger = { x: player.x, z: player.z }
   b.avoidUntil = t + 37 + b.rand() * 47
   b.cue = null
@@ -82,14 +91,37 @@ function notice(b, mate, t, player, calls) {
   }
 }
 
-function transfer(b, mate, t, player, habitat, crop, escape) {
+// Keep a bounded shortlist; dense lowland stands can have hundreds
+// of valid tree grips. Do not ray-test every route in one frame.
+function shortlist(options, site, score) {
+  let i = options.length
+  if (i === 6 && score <= options[i - 1].score) return
+  const entry = i === 6 ? options[--i] : {}
+  while (i && score > options[i - 1].score) {
+    options[i] = options[i - 1]
+    i--
+  }
+  entry.score = score
+  entry.site = site
+  options[i] = entry
+}
+
+function transfer(b, mate, t, player, habitat, crop, escape, roost = false) {
   const cautious = t < b.avoidUntil
   const options = []
   const neighbor = mate.flight?.to ?? mate.site
-  for (const site of habitat[b.species]) {
-    if (site === b.site || gap(site, neighbor) < 0.48 || gap(site, mate) < 0.43) continue
-    const span = gap(site, b)
-    if (span < 0.13 || span > (b.small ? 24 : 33)) continue
+  const wind = smooth(0.5, 1, b.senses?.wind ?? 0)
+  const food = b.senses?.food
+  for (const site of b.sites) {
+    if (site === b.site) continue
+    const d2 = (site.x - b.x) ** 2 + (site.y - b.y) ** 2 + (site.z - b.z) ** 2
+    if (d2 < 0.13 ** 2 || d2 > (b.small ? 24 ** 2 : 33 ** 2)) continue
+    const span = Math.sqrt(d2)
+    if (b.reserved?.(site)) continue
+    if (gap(site, neighbor) < 0.48 || gap(site, mate) < 0.43) continue
+    if (roost && site.cover <= b.site.cover + 0.08) continue
+    const crowd = b.senses?.crowding(site.x, site.y, site.z, 2) ?? 0
+    if (crowd > 0.76) continue
     const room = gap(site, player)
     if (room < 4.7 || (escape && room < min(13, gap(b, player) + 2))) continue
     const retreat = cautious && b.danger && distance(site, b.danger) < 10
@@ -108,13 +140,16 @@ function transfer(b, mate, t, player, habitat, crop, escape) {
     // crowns apart. Repeated visits to the same limb lose their appeal.
     const spacing = b.small ? 0.32 * max(0, separation - 5) : 0.13 * abs(separation - 19)
     const cost = recent * (b.small ? 0.17 : 0.06) + abs(span - (b.small ? 6 : 13)) * 0.14
-    const score = (escape ? min(18, room) * 0.45 : -spacing) - cost +
+    const available = fresh ? 1 : crop.insects(site, t)
+    const feeding = cautious || roost || t < b.fedUntil ? 0 :
+      (available - 1) * 3 + (food ? 3 * food.strength * smooth(10, 1, gap(site, food)) * available : 0)
+    const shelter = (roost ? 12 : 5 * wind) * site.cover - 0.09 * wind * span
+    const score = feeding + shelter - 5 * crowd + (escape ? min(18, room) * 0.45 : -spacing) - cost +
       (cautious ? 4.2 : b.small ? -0.5 : 2.0) * site.cover + (shared ? 4.5 : 0) +
       (fresh ? b.small ? 2.5 : 1.25 : 0) + (hop && !cautious ? 3.6 : 0) -
       (retreat ? 9 : 0) - 11 * depleted + 4.7 * b.rand()
-    options.push({ site, score })
+    shortlist(options, site, score)
   }
-  options.sort((a, b) => b.score - a.score)
   for (const { site } of options) {
     const flight = excursion(b, site, t, habitat, mate, player)
     if (!flight) continue
@@ -150,27 +185,54 @@ function scan(b, t, dt) {
 }
 
 export function canopyFlock(habitat) {
-  const birds = Array.from({ length: 4 }, (_, id) => ({
-    id, small: id < 2, female: !!(id % 2), species: id < 2 ? 'tanager' : 'trogon',
+  // Keep both eastern pairs. The western shelf supports a second pair
+  // of each species; only the tanagers use the low coastal scrub.
+  const stands = [habitat.tanager, habitat.trogon]
+  const lowland = [...new Set(habitat.lowland)]
+  if (lowland.length >= 8) {
+    stands.push(lowland)
+    // Four distinct supports guarantee two even after both tanagers claim theirs.
+    const woodland = lowland.filter(p => !p.scrub)
+    if (woodland.length >= 4) stands.push(woodland)
+  }
+  const birds = Array.from({ length: 2 * stands.length }, (_, id) => ({
+    id, small: id % 4 < 2, female: !!(id % 2), species: id % 4 < 2 ? 'tanager' : 'trogon',
   }))
+  // Keep shared branch tables out of bird snapshots.
+  for (const b of birds) Object.defineProperty(b, 'sites', { value: stands[b.id >> 1] })
+  // Both lowland pairs share the same grips. Reserve a landing even
+  // before the other bird is close enough to register as crowding.
+  for (const bird of birds.slice(4)) {
+    bird.reserved = site => {
+      for (let i = 4; i < birds.length; i++) {
+        const other = birds[i]
+        if (other !== bird && (other.flight?.to ?? other.site) === site) return true
+      }
+      return false
+    }
+  }
   const crop = crops([...habitat.tanager, ...habitat.trogon])
   const calls = canopyCalls(birds)
 
-  function reset(t = 0, preserveCrop = false) {
-    calls.reset(t)
+  function reset(t = 0, preserveCrop = false, first = 0, end = birds.length) {
+    calls.reset(t, first, end)
     if (!preserveCrop) crop.reset()
-    for (const b of birds) {
+    for (let i = first; i < end; i++) {
+      const b = birds[i]
+      b.active = true
       const rand = rng(1173 + 7919 * b.id + 73 * floor(t / 63))
       Object.assign(b, {
         rand, visited: new Map(), trees: new Map(), site: null, wet: 0,
         phase: 6 * rand(), crouch: 0, look: 0, nod: 0,
         blink: 0, blinkAt: t + 1 + rand() * 3, alertAt: Infinity, alarmAt: -Infinity,
+        roosted: false, heardUntil: -Infinity, startledUntil: -Infinity,
         danger: null, avoidUntil: t, fedUntil: t, senseAt: t, carry: null, gulp: 0, hunted: false, cue: null,
         events: { alarms: 0, moves: 0, hops: 0, strikes: 0, figs: 0, swallowed: 0 },
       })
       // Independent of viewpoint. Start the second bird of each pair on
       // another support within answering distance, never on the first.
-      const sites = habitat[b.species]
+      const sites = b.id < 6 ? b.sites : b.sites.filter(site => site !== birds[4].site &&
+        site !== birds[5].site)
       const mate = b.female && birds[b.id - 1]
       const choices = mate ? sites.filter(p => gap(p, mate) > (b.small ? 1.1 : 9)
         && gap(p, mate) < (b.small ? 9 : 27)) : sites
@@ -180,10 +242,10 @@ export function canopyFlock(habitat) {
     }
   }
 
-  function update(b, mate, t, dt, player, night, lull) {
+  function update(b, mate, t, dt, player, night, lull, dusk) {
     if (t > b.blinkAt + 0.07) b.blinkAt = t + 1.6 + b.rand() * 4.7
     b.blink = max(0, 1 - abs(b.blinkAt - t) / 0.062)
-    const check = !night && t >= b.senseAt
+    const check = t >= b.senseAt
     if (check) b.senseAt = t + 0.115
     if (b.flight) {
       const f = b.flight
@@ -193,11 +255,16 @@ export function canopyFlock(habitat) {
         notice(b, mate, t, player, calls)
         if (transfer(b, mate, t, player, habitat, crop, true)) return
       }
+      const pursuing = f.hunt && !b.carry
       fly(b, t, dt)
+      if (pursuing && b.carry) crop.hunted.set(b.site.tree, t)
       if (t >= f.end) watch(b, f.to, t, lull)
       return
     }
-    if (night) {
+    // A sleeping bird wakes to an immediate disturbance, not a distant
+    // walker. Let it finish swallowing rather than freezing with a full bill.
+    if (night && check && gap(b, player) < 2.75) b.startledUntil = t + 4
+    if (night && t >= b.startledUntil && !b.carry) {
       b.state = 'sleep'
       b.cue = null
       b.bite = 0
@@ -212,8 +279,18 @@ export function canopyFlock(habitat) {
     if (check) {
       const warned = t >= b.alertAt
       if (warned) b.alertAt = Infinity
-      if (danger(b, player, habitat) || (warned && distance(b, b.danger) < 14)) {
-        if (!warned) notice(b, mate, t, player, calls)
+      const direct = danger(b, player, habitat)
+      const heard = !direct && !warned && t > b.heardUntil && (b.senses?.alarm ?? 0) > 0.32
+      if (heard) {
+        // An alarm conveys risk, not the unseen walker's precise location.
+        // Do not rebroadcast or manufacture a new direct detection.
+        b.heardUntil = t + 9
+        b.avoidUntil = max(b.avoidUntil, t + 7)
+        b.cue = null
+        b.next = min(b.next, t + 0.24 + 0.7 * b.rand())
+      }
+      if (direct || (warned && distance(b, b.danger) < 14)) {
+        if (direct) notice(b, mate, t, player, calls)
         if (transfer(b, mate, t, player, habitat, crop, true)) {
           b.bite = 0
           return
@@ -245,6 +322,7 @@ export function canopyFlock(habitat) {
       if (u >= 0.48 && !b.carry && crop.pick(b.site, t)) {
         b.carry = 'fig'
         b.events.figs++
+        b.senses?.feed()
         // A nearby partner can see a successful pluck. Check for
         // another ripe fruit when it actually chooses a landing.
         if (b.small && mate.state === 'watch' && t >= mate.avoidUntil && t >= mate.fedUntil) {
@@ -259,6 +337,15 @@ export function canopyFlock(habitat) {
       return
     }
     scan(b, t, dt)
+    if (night) return
+    if (dusk && t >= b.avoidUntil) {
+      if (!b.roosted) {
+        b.roosted = true
+        if (b.site.cover < 0.65) transfer(b, mate, t, player, habitat, crop, false, true)
+      }
+      return
+    }
+    b.roosted = false
     if (t < b.next) return
     const calm = t >= b.avoidUntil && t >= b.fedUntil
     if (calm && crop.ripeness(b.site, t) > 0.8) {
@@ -268,7 +355,11 @@ export function canopyFlock(habitat) {
       b.state = 'feed'
       return
     }
-    if (calm && !b.small && !b.hunted && b.rand() < 0.68) {
+    // Snow & Snow (1971): Blue-gray Tanagers flutter up to take
+    // insects from foliage. Trogons wait much longer before a sortie.
+    const hunting = b.small ? (b.site.species === 'lowland' ? 0.28 : 0) : 0.68
+    const visibility = 1 - 0.55 * (b.senses?.mist ?? 0) - 0.24 * (b.senses?.wind ?? 0)
+    if (calm && hunting && !b.hunted && b.rand() < hunting * visibility * crop.insects(b.site, t)) {
       const sally = excursion(b, b.site, t, habitat, mate, player, true)
       if (sally) {
         b.flight = sally
@@ -284,7 +375,14 @@ export function canopyFlock(habitat) {
 
   function step(t, dt, player, hour) {
     const night = isNight(hour), lull = daylightLull(hour)
-    for (const b of birds) update(b, birds[b.id ^ 1], t, dt, player, night, lull)
+    const h = wrapHour(hour)
+    for (const b of birds) {
+      if (!b.active) continue
+      const light = b.senses?.daylight ?? 1
+      const resting = night || (h < 6.04 + 0.016 * b.id && b.state === 'sleep')
+      const dusk = h > 17.68 + 0.019 * b.id || (h > 17 && light < 0.07)
+      update(b, birds[b.id ^ 1], t, dt, player, resting, lull, dusk)
+    }
     calls.step(t, player, hour)
     for (const b of birds) {
       b.gape = max(b.gape, 0.38 * b.feed, b.carry ? (0.28 + 0.27 * b.bite) * (1 - b.gulp) : 0)

@@ -236,20 +236,33 @@ export function planFlight(bird, to, player, diverted = false) {
       ? controlPoint(from.x + Math.sin(bird.yaw) * lead, from.z + Math.cos(bird.yaw) * lead, radius)
       : bend(from, to, 0.28, offset || width * sign, bearing, radius)
     const b = bend(from, to, 0.7, offset || width * sign * approach, bearing, radius)
-    outsideCrown(a, bird.site, radius)
-    outsideCrown(b, to, radius)
+    // A dense fruiting branch can box in a bird after landing. Try the
+    // bearing of its last clear approach in reverse; recheck it against
+    // current wind, canopy, occupants and pedestrians like any other bend.
+    const back = !offset && !diverted && bird.site?.type === 'branch' && bird.exit?.site === to
+    if (back) {
+      Object.assign(a, bird.exit.a)
+      Object.assign(b, bird.exit.b)
+    } else {
+      outsideCrown(a, bird.site, radius)
+      outsideCrown(b, to, radius)
+    }
     clearWalker(from, a, b, to, player, bearing, radius)
 
     // Keep the same terrain margin for both shapes. The swoop's lower
     // bound is -sag * sin²; the push, flare and coasts only add height.
     const length = (distance(from, a) + distance(a, b) + distance(b, to) + d) * 0.5
     const samples = Math.max(24, Math.ceil(length * 14))
-    let rise = arch
+    let rise = back ? bird.exit.rise : arch
     let sag = depth
     for (let i = 1; i < samples; i++) {
       const s = smooth(0, 1, i / samples)
       const { x, z } = route(from, a, b, to, s)
-      const above = bird.habitat.surface(x, z) - mix(from.y, to.y, s)
+      const baseline = mix(from.y, to.y, s)
+      // The maximum possible sag is 0.44 m plus the 0.32 m arch margin.
+      // A conservative 1.25 m gap above the full cell cannot affect either.
+      if (bird.habitat.aboveSurface?.(x, baseline - 1.25, z)) continue
+      const above = bird.habitat.surface(x, z) - baseline
       const arc = Math.sin(Math.PI * s)
       const required = above / arc + 0.32
       rise = Math.max(rise, required)

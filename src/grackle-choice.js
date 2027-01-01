@@ -41,6 +41,7 @@ export function probe(b, t) {
   if (hit) {
     b.hunger = Math.max(0, b.hunger - 0.085)
     b.events.finds++
+    b.senses?.feed()
     b.effort = Math.max(0, b.effort - 1.65)
   } else b.effort += 1
   return hit
@@ -66,8 +67,8 @@ function groundSite(b, p, player, t, caution) {
       r = Math.sqrt(b.routes()) * p.radius
     const x = p.x + Math.sin(a) * r,
       z = p.z + Math.cos(a) * r
-    if (!b.ground(x, z, t)) continue
     const y = b.habitat.bed(x, z)
+    if (!b.ground(x, z, t, y)) continue
     if (landingRoom(b, { x, y, z }, player, 2, 0.6 + 1.4 * caution) < 0) continue
     if (y < 0.18 || !b.habitat.clearGround(x + 0.09, z) || !b.habitat.clearGround(x - 0.09, z)) continue
     return { x, y, z, type: 'sand', patch: p }
@@ -85,21 +86,35 @@ export function screened(habitat, site, visitor, t) {
 // feeding patch can still be a poor choice if the walker just flushed it.
 export function destinations(b, player, t, reason) {
   const { roost, shade, dusk, dawn } = b.day
+  // A gust favors shelter and a steady grip, even at the night roost.
+  const gust = smooth(0.5, 0.95, b.senses?.wind ?? 0)
   const panic = reason === 'escape' || reason === 'divert'
   const caution = panic ? 1 : Math.max(b.alarm, 1 - smooth(9, 36, t - b.lastScare))
   const survey = (1 - smooth(3.8, 8.8, b.offGround)) * (1 - 0.48 * smooth(0.74, 1, b.hunger))
   const options = new Map()
   const from = b.position
+  // Search the next short leg rather than scoring every tree across
+  // the island. Allow a longer trip only where palms are scarce at dusk.
+  let reach = 20
+  if (roost) {
+    let closest = Infinity
+    for (const p of b.habitat.perches) {
+      if (p.type === 'palm' && p.crown !== b.site?.crown)
+        closest = Math.min(closest, distance(from, p))
+    }
+    if (Number.isFinite(closest)) reach = Math.max(reach, closest + 8)
+  }
   function offer(site, goal, value) {
     const key = site.crown ?? site
-    value += socialScore(b, site, t)
+    const crowd = b.senses?.crowding(site.x, site.y, site.z, 0.9) ?? 0
+    if (crowd > 0.5) return
+    value += socialScore(b, site, t) - 2 * crowd
     // Dense crowns don't get more lottery tickets. Rank the best foothold
     // under each crown, with a small seeded variation between alternatives.
     if (value > (options.get(key)?.value ?? -Infinity)) options.set(key, { site, goal, value })
   }
   function cost(site) {
     const d = distance(from, site)
-    const outer = smooth(8, 20, Math.hypot(site.x + 4.25, site.z - 2.25))
     const room = b.habitat.range ? landingRoom(b, site, player, 1.5) : Infinity
     const away = Math.min(14, nearestPass(site, player, 1.5))
     const travel = (panic ? 0.042 : 0.083) * d + 0.043 * Math.max(0, site.y - from.y)
@@ -116,7 +131,7 @@ export function destinations(b, player, t, reason) {
       1.3 * (1 - smooth(0, 4, room)) +
       travel +
       exposure +
-      outer * (1.22 - 1.55 * caution) +
+      gust * (1 - cover) * (0.9 + 0.025 * d) +
       risk +
       (intercept ? 4 : 0) -
       caution * 0.22 * away
@@ -126,7 +141,7 @@ export function destinations(b, player, t, reason) {
     const high = site.type === 'palm'
     if (site === b.site || (site.crown && site.crown === b.site?.crown) || (roost && !high)) continue
     const d = distance(from, site)
-    if (d < 1.2) continue
+    if (d < 1.2 || d > reach) continue
     if (
       b.habitat.range
         ? landingRoom(b, site, player, 2, 0.35 + 1.05 * caution) < 0
@@ -148,7 +163,8 @@ export function destinations(b, player, t, reason) {
     const cover = site.shade ?? 0
     const recent = 1 - smooth(3, 27, t - (b.visits.get(site) ?? -100))
     const familiar = site.crown ? 1 - smooth(0, 34, t - (b.crowns.get(site.crown) ?? -100)) : 0
-    const penalty = cost(site) + 1.75 * recent + 3.4 * familiar + sway + 0.38 * Math.abs(q.slope ?? 0)
+    const penalty =
+      cost(site) + 1.75 * recent + 3.4 * familiar + sway * (1 + 3 * gust) + 0.38 * Math.abs(q.slope ?? 0)
     if (roost) {
       offer(site, 'roost', 3 * cover + 0.14 * q.y + (site === b.roost ? 5 : 0) - penalty)
       continue
@@ -191,7 +207,8 @@ export function destinations(b, player, t, reason) {
   if (!roost && reason !== 'divert') {
     if (b.habitat.patches?.length) {
       for (const p of b.habitat.patches) {
-        if (distance(from, p) < 1.5 || (p === b.patch && !b.site)) continue
+        const d = distance(from, p)
+        if (d < 1.5 || d > reach || (p === b.patch && !b.site)) continue
         const recent = 1 - smooth(6, 78, t - (b.patches.get(p) ?? -100))
         const food = expectation(b, p, t)
         const value =

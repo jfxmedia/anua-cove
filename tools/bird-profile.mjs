@@ -49,6 +49,7 @@ async function profile([place, x, z, yaw, pitch]) {
   const { grackle, sanderlings, riverBirds, canopyBirds, seabirds, swash, camera } = view
   const groups = [grackle, sanderlings, riverBirds, canopyBirds, seabirds]
   const hour = 8.5, start = 2.22, hz = 30
+  view.senses.reset()
   for (const g of groups) g.reset()
   window.anua.frame(x, z, yaw, pitch, start, hour)
   await renderer.settle()
@@ -56,6 +57,7 @@ async function profile([place, x, z, yaw, pitch]) {
   const h = grackle.habitat
   const dist = eye.distanceTo.bind(eye)
   const sand = place === 'cove' || place === 'sand' || place === 'posts'
+  let perception = 0
   const costs = [], sums = groups.map(() => 0), sightings = {}
   const world = grackle.rig.root.parent
   const batches = world.children.filter(m => m.isInstancedMesh &&
@@ -107,8 +109,11 @@ async function profile([place, x, z, yaw, pitch]) {
   for (let i = 1; i <= hz * 60; i++) {
     const t = start + i / hz
     if (sand) swash.sand.advance(t)
+    view.updateAtmosphere(t, hour)
     const first = performance.now()
-    let then = first
+    view.senses.step(t)
+    let then = performance.now()
+    if (i > hz * 5) perception += then - first
     for (let k = 0; k < groups.length; k++) {
       groups[k].step(t, player, hour)
       const end = performance.now()
@@ -130,7 +135,7 @@ async function profile([place, x, z, yaw, pitch]) {
   }
   costs.sort((a, b) => a - b)
   const average = total => +(total / costs.length).toFixed(3)
-  return { place, mean: average(sums.reduce((a, b) => a + b)),
+  return { place, mean: average(sums.reduce((a, b) => a + b, perception)), perception: average(perception),
     p95: +costs[Math.floor(0.95 * costs.length)].toFixed(2), groups: sums.map(average),
     writes: average(transforms), tints: average(tints), samples, sightings }
 }
