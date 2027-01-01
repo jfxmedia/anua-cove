@@ -68,6 +68,15 @@ void main(){
  // even halfway around the bend where the X and Y slopes cancel.
  if(thin || (path.y>=0. && path.y<=1.))radial.z*=radial.y-radial.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+ // The creek has already written its depth. At the overlap its
+ // finer ripples can cross this first strip, punching holes in the
+ // reflection. Give just the strip precedence over that surface.
+ // Keep xy, w and the actual opaque-scene depth test unchanged.
+ if(path.y>=0. && path.y<=1. && path.w<.15 && cameraPosition.y>point.y){
+   float bias=.09*(1.-smoothstep(.04,.15,path.w));
+   float w=gl_Position.w;
+   if(w>.15)gl_Position.z+=projectionMatrix[3][2]*bias/(w-bias);
+ }
 }`
 
 // The curtain is not horizontal. The pool mirror cannot represent a ray
@@ -223,6 +232,8 @@ void main(){
  bool jet=sheet.y>1.25 && !splash;
  float opaqueDepth=textureLod(depth,gl_FragCoord.xy/size,0.).r;
  bool visible=(!splash || particleEffects) && gl_FragCoord.z<=opaqueDepth;
+ if(sheet.y>=0. && sheet.y<=1. && sheet.w<.20)
+   visible=visible && 1./gl_FragCoord.w<=fallDepth(opaqueDepth);
  if(!showSurface){
    if(!visible)discard;
    gl_FragColor=wireOnly(ink);
