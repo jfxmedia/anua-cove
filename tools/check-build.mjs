@@ -123,10 +123,13 @@ assert(all.some((p) => p.separateSea && p.textures.some((t) => t.name === 'chopM
 // The clear falls use a single lighting texel only after validating all
 // four depth neighbors. Keep that distinct from the sea and scenery gathers.
 const litPrograms = all.filter((p) => p.textures.some((t) => t.name === 'extraLight'))
-const folds = litPrograms.filter((p) => p.textures.some((t) => t.name === 'grit'))
+// The submerged resolve also uses grit to break up the air volume.
+// Identify the falling sheet by its scene lookup in both layouts.
+const folds = litPrograms.filter((p) => /^fn fallScene\w*\(/m.test(modules[p.fragment]))
 assert.equal(folds.length, 2)
 assert.equal(folds.filter((p) => p.separateSea).length, 1)
 for (const p of folds) {
+  assert(p.textures.some((t) => t.name === 'grit'))
   const fragment = modules[p.fragment]
   const scene = fragment.match(/^fn fallScene\w*\(.*?^}/ms)?.[0]
   assert(scene)
@@ -142,6 +145,7 @@ assert(contactPrograms.some((p) => p.separateSea))
 assert(contactPrograms.some((p) => !p.separateSea))
 for (const p of contactPrograms) {
   const fragment = modules[p.fragment]
+  assert.match(fragment, /^fn throughPlunge\w*\(/m)
   // These are alternative branches in one compiled module. The handheld
   // path must return before the original four gathers and nine-tap loop.
   const phone = fragment.match(/^fn gatherPhone\w*\(.*?^}/ms)?.[0]

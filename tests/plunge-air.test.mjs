@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
 import { cascadeFoam } from '../src/cascade-foam.js'
+import { land } from '../src/coast.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
-import { pocketCapacity } from '../src/plunge-air.js'
+import { plumeWidth, pocketCapacity } from '../src/plunge-air.js'
 
 function setup() {
-  const image = { width: 288, height: creekRows, data: new Uint8Array(288 * creekRows * 4) }
+  const image = { width: 384, height: creekRows, data: new Uint8Array(384 * creekRows * 4) }
   const updates = new Map()
   const creek = creekWater({ image, userData: { updateRects: updates } })
   const foam = cascadeFoam(new Scene(), new Scene(), {}, creek)
@@ -23,29 +24,46 @@ function setup() {
 const jet = { i: 0, stage: 2, x: landing, y: falls.y, z: falls.z,
   vx: -1.1, vy: -3.4, vz: .05, volume: .0018, rough: .8 }
 
-test('a single strike entrains air, dives to the lower layers, resurfaces and vents without another hit', () => {
-  const { flow, foam, step, strip } = setup()
+test('a single strike carries air through eight layers and back to the surface above the gravel', () => {
+  const { flow, foam, step, strip, creek } = setup()
   flow.strikes.push(jet)
-  const { stats, bubbles } = foam
-  let deepest = 0, previous = 0, rising = 0, caps = 0, peak = 0
-  const layers = [0, 0, 0, 0]
-  for (let i = 0; i < 165; i++) {
+  const { stats, bubbles, suds } = foam
+  // Each radius is distinct in this strike and stays constant through
+  // emergence. Instance indices change as shallower bubbles surface.
+  const deep = new Map(), returned = new Set()
+  const layers = Array(8).fill(0)
+  for (let i = 0; i < 330; i++) {
     step(i)
     const { parcel } = bubbles.geometry.attributes
     assert.equal(stats.dives, 0)
     if (!i) assert(stats.entrained > 4 && !stats.surfaced)
-    if (stats.entrained) {
-      const d = falls.y - parcel.getY(0)
-      if (d + .001 < previous) rising++
-      deepest = Math.max(deepest, d)
-      previous = d
-      if (i % 5 === 0) strip().forEach((q, j) => { layers[j % 4] += q })
+    for (let j = 0; j < stats.entrained; j++) {
+      const x = parcel.getX(j), y = parcel.getY(j), z = parcel.getZ(j), r = parcel.getW(j)
+      const depth = creek.level(x, z, falls.y) - y
+      assert(depth > 0 && y - r >= land(x, z))
+      if (depth > .9) deep.set(r, depth)
+      else if (deep.has(r)) {
+        assert(Math.abs(depth - deep.get(r)) < .02)
+        deep.set(r, depth)
+      }
     }
-    caps = Math.max(caps, stats.surfaced)
-    peak = Math.max(peak, stats.entrained)
+    const caps = suds.geometry.attributes.parcel
+    for (let j = suds.geometry.instanceCount - stats.surfaced; j < suds.geometry.instanceCount; j++) {
+      const r = caps.getW(j)
+      if (deep.get(r) < .01) returned.add(r)
+    }
+    if (stats.entrained && i % 5 === 0) {
+      // Two RGBA tiles sit side by side in each row of the same upload.
+      const bytes = strip(), half = 2 * plumeWidth
+      for (let row = 0; row < bytes.length; row += 2 * half)
+        for (let j = 0; j < half; j++) {
+          layers[j % 4] += bytes[row + j]
+          layers[4 + j % 4] += bytes[row + half + j]
+        }
+    }
   }
-  assert(peak < pocketCapacity && caps > 0 && rising > 15)
-  assert(deepest > .085 && layers.every(n => n > 0))
+  assert(deep.size > 0 && returned.size === deep.size)
+  assert(layers.every(n => n > 0))
   assert.equal(stats.surfaced + stats.entrained, 0)
   assert(strip().every(q => q === 0))
 })
@@ -78,21 +96,29 @@ test('clearing and replaying the column preserves the current map and atlas boun
 test('the real hydrograph thins the plume and its returning caps without exhausting the batch', () => {
   function measure(end, stride) {
     const { creek, foam, strip } = setup()
-    let submerged = 0, surfaced = 0
+    let submerged = 0, surfaced = 0, deep = 0
     for (let i = -180; i <= 0; i += stride) {
       const t = end + i / 60
       creek.advance(t, pool)
       foam.step(t, pool, true)
       const { entrained, surfaced: caps } = foam.stats
       assert(entrained + caps < pocketCapacity)
-      if (i <= -60) continue
-      submerged += entrained * stride / 60
-      surfaced += caps * stride / 60
+      // Compare the same 30 observations at both display rates.
+      if (i <= -60 || i % 2) continue
+      submerged += entrained
+      surfaced += caps
+      const { attributes, instanceCount } = foam.bubbles.geometry
+      const { parcel } = attributes
+      for (let j = instanceCount - entrained; j < instanceCount; j++) {
+        const level = creek.level(parcel.getX(j), parcel.getZ(j), falls.y)
+        if (level - parcel.getY(j) > .56) deep++
+      }
     }
-    return { submerged, surfaced, volume: strip().slice() }
+    return { submerged, surfaced, deep, volume: strip().slice() }
   }
   const full = measure(8.3, 1), mid = measure(87.2, 1), low = measure(150, 1)
   assert(full.submerged > mid.submerged && mid.submerged > low.submerged && low.submerged > 0)
   assert(full.surfaced > mid.surfaced && mid.surfaced > low.surfaced && low.surfaced > 0)
-  assert.deepEqual(mid.volume, measure(87.2, 2).volume)
+  assert(full.deep > mid.deep && mid.deep > low.deep)
+  assert.deepEqual(mid, measure(87.2, 2))
 })

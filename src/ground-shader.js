@@ -2,6 +2,39 @@ import { maxRimWidth } from './runup-edge.js'
 import { shoreLookupGLSL } from './shore-pages.js'
 import { bubblePatchGLSL } from './foam-relief.js'
 import { bubbleLayer } from './material-arrays.js'
+import { falls, pool } from './jungle-creek.js'
+
+export const plungeReceiver = 'defined(GROUND) || (defined(RUNOFF) && (defined(STONE) || defined(PEBBLE)))'
+export const plungeSandGLSL = `
+// Use the surveyed basin as an outer guard only. The moving waterline
+// and the local slope decide where grains can actually cover the bed.
+float plungeBasin(vec2 p,float depth){
+ vec2 at=(p-vec2(${pool.x},${pool.z}.))/vec2(${pool.rx},${pool.rz});
+ float basin=1.-smoothstep(.77,1.13,dot(at,at));
+ float shelf=1.-smoothstep(${falls.x}-.38,${falls.x},p.x);
+ return basin*shelf*smoothstep(.014,.106,depth);
+}
+float plungeSand(vec2 p,float depth,float up){
+ return plungeBasin(p,depth)*smoothstep(.54,.82,up);
+}
+// A persistent jet winnows the fines. Use the steady current survey
+// and the cut below the resting pool level, so passing crests cannot
+// shuffle individual grains or repaint the margins of the scour.
+float coarseFraction(float speed,float bedY,float pocket){
+ float jet=smoothstep(.11,.34,speed);
+ float cut=smoothstep(.31,.79,${falls.y}-bedY);
+ return smoothstep(.12,.87,.31+.41*jet+.23*cut+pocket);
+}
+// The water bends the bright part of the sky toward the zenith.
+// Let the existing surface projection modulate that lobe gently in
+// broken light. Faces turned away see just the diffuse return.
+float plungeFill(vec3 n,vec3 light,float flux,float beam){
+ vec3 transmitted=vec3(.75*light.x,sqrt(.4375+.5625*light.y*light.y),.75*light.z);
+ float lit=max(0.,dot(transmitted,n));
+ float pattern=1.+.74*beam*clamp(flux-1.,-.74,1.36);
+ return .066+.11*max(0.,n.y)+.38*lit*lit*pattern;
+}
+`
 
 export const sandMoistureGLSL = `
 // X is moisture in the grains, Y is free water on top. Outside the sand
@@ -72,6 +105,9 @@ TerrainSample beachScan(vec2 at,vec2 dx,vec2 dy,vec2 eye,float detailWeight){
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
+#if ${plungeReceiver}
+${plungeSandGLSL}
+#endif
 #ifdef GROUND
 uniform bool showSurface;
 uniform highp sampler2DArray shoreBubbles;
@@ -257,6 +293,24 @@ export const groundShader = `
   float sandPixel=max(dot(sandDx,sandDx),dot(sandDy,sandDy));
   float grains=1.-smoothstep(.0016,.0256,sandPixel);
   vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
+  float sediment=0.,coarse=0.,bar=0.;
+  if(upperBed>0. && depth>.014){
+    sediment=plungeSand(location,depth,geometric.y);
+    if(sediment>0.){
+      // Broken ridges cross the outflow. The scoured centre exposes
+      // more aggregate and retains less of the low, soft sand relief.
+      vec2 band=vec2(.96,.18);
+      float ridge=textureGrad(grit,driftUV*band,sandDx*band,sandDy*band).r-.5;
+      float pocket=.66*(dapple-.5)+.44*(detail-.5)-.48*ridge;
+      coarse=coarseFraction(length(creekFlow(location)),pos.y,pocket);
+      bar=ridge*(1.-.74*coarse);
+      // Keep coarse particles even below the original tidal datum.
+      // The sand replaces all eight dry soil and litter samples here.
+      soil*=1.-sediment;
+      shelly=mix(shelly,.16+.84*coarse,sediment);
+      moveUV=mix(moveUV,.52*shift,sediment);
+    }
+  }
   #ifndef MOBILE
    // Close to the eye, use the measured variation in relief to shift
    // the albedo and normal together. Keep UVs continuous at atlas seams.
@@ -285,8 +339,8 @@ export const groundShader = `
     gritColor.rgb*=vec3(1.24,1.29,1.31);
     vec4 gritNormal=biomeTex(strataN,shellTap);
     float shellMix=shelly*grains*smoothstep(.19,.86,.51+gritNormal.a-bumps.a*.83);
-    surface=mix(surface,gritColor,.38*shellMix);
-    bumps=mix(bumps,gritNormal,shellMix*.54);
+    surface=mix(surface,gritColor,(.38+.18*sediment)*shellMix);
+    bumps=mix(bumps,gritNormal,shellMix*(.54+.35*sediment));
   }
   // Eight forest-floor reads have exactly zero contribution on bare sand.
   BiomeTap mulchTap=biomeTap(duv,vec2(0.));
@@ -359,8 +413,25 @@ export const groundShader = `
     bumps=mix(bumps,bankN,forest);
   }
   base=linearize(surface.rgb)*(.89+.19*detail)*(.925+.14*grain);
+  if(sediment>0.){
+    // Restore the measured sand's local contrast around its packed
+    // colour mean. A second, finer scan uses the same footprint for
+    // mineral flecks and their normals, fading before subpixel shimmer.
+    vec3 mean=vec3(214.,205.,190.)/255.;
+    vec3 mineral=clamp(surface.rgb+.67*(surface.rgb-mean),.08,1.);
+    float area=abs(sandDx.x*sandDy.y-sandDy.x*sandDx.y);
+    float fine=nearDetail*(1.-smoothstep(.000009,.000169,max(.16*sandPixel,area)));
+    if(fine>0.){
+      TerrainSample gritBed=forestScan(SAND_COLOR,mat2(.8,-.6,.6,.8),1.93,
+                                       location,sandDx,sandDy,vec2(0.),0.);
+      vec3 facets=1.44*(gritBed.surface.rgb-mean)+.31*(gritBed.relief.a-.52);
+      mineral=clamp(mineral+fine*facets,.08,1.);
+      bumps.xy+=.73*fine*sediment*(gritBed.relief.xy-.5);
+    }
+    base=mix(base,linearize(mineral)*(.87+.24*detail)*(.87+.24*grain),sediment);
+  }
   base*=mix(vec3(1.),mix(vec3(.69,.49,.32),vec3(.36,.53,.39),mat),upland*(1.-forest));
-  float steep=1.-smoothstep(.55,.85,n.y);
+  float steep=(1.-smoothstep(.55,.85,n.y))*(1.-sediment);
   vec3 scrub=mix(vec3(.053,.075,.028),vec3(.11,.155,.047),detail*macro);
   base=mix(base,scrub*(.6+.48*texture2D(grit,pos.xz*.23).g),steep*(1.-forest));
   // At a distance the unresolved blades and their shadows dominate
@@ -449,7 +520,8 @@ export const groundShader = `
   float bedMark=streamBank*smoothstep(.013,.148,depth);
   // Crossbeds from successive small shifts of the sandy channel bed.
   float ruffle=sin(29.*pos.z+3.7*pos.x+1.7*sin(2.8*pos.x+.73*pos.z)+2.4*dapple+1.56*macro);
-  float bedRelief=.0018*ruffle*bedMark*(.18+.82*dapple);
+  float bedRelief=mix(.0018*ruffle*bedMark*(.18+.82*dapple),.009*bar,sediment);
+  reliefHeight*=1.+sediment*(.48+1.39*coarse);
   float lift=bedRelief+reliefHeight;
   vec3 shortSlope=surfaceSlope(n,lift);
   vec3 trackSlope=surfaceSlope(n,printHeight);
@@ -466,7 +538,12 @@ export const groundShader = `
     film=max(film,max(.79*rainRun,rainPool));
   }
   base*=1.-.082*coast.g*wet;
-  base*=mix(vec3(1.),vec3(.89,1.057,1.101)*(.97+.05*ruffle),bedMark);
+  vec3 bedTone=vec3(.89,1.057,1.101)*(.97+.05*ruffle);
+  // Preserve warm mineral tones under the common wetting, sunlight,
+  // caustic and absorption model. Darken the interstices of coarse beds.
+  vec3 sandTone=mix(vec3(1.68,1.44,1.12),vec3(1.58,1.34,1.05),coarse);
+  sandTone*=1.+.49*bar-.24*coarse*micro;
+  base*=mix(vec3(1.),mix(bedTone,sandTone,sediment),bedMark);
   base*=1.-.107*seep*(1.-bedMark);
   base*=mix(vec3(1.),mix(vec3(.47,.454,.428),vec3(.55,.59,.56),soil),wet);
   base*=1.-.13*micro-.39*print.r+.13*print.g;

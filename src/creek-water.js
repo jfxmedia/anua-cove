@@ -3,7 +3,7 @@ import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
 import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
-import { plungeVolume, plungeGLSL } from './plunge-air.js'
+import { plungeVolume, plungeGLSL, plumeWidth } from './plunge-air.js'
 import { flowFraction } from './rain-cycle.js'
 
 // Between the coast surveys and the return films. The second, half-scale
@@ -63,7 +63,7 @@ function survey() {
 export function creekWater(atlas, seed) {
   const { rest, column, flow, flowVelocity } = survey()
   const { width: stride, data } = atlas.image
-  if (stride < w * 1.5 || atlas.image.height < creekRows) throw Error('Creek exceeds water atlas')
+  if (stride < w + plumeWidth || atlas.image.height < creekRows) throw Error('Creek exceeds water atlas')
   const cells = [], wet = new Array(w * h)
   const speed = new Float32Array(w * h), height = new Float32Array(w * h)
   const fresh = new Float32Array(w * h), surface = new Float32Array(w * h)

@@ -36,11 +36,15 @@ function sameFoam(reference, batched) {
 }
 
 test('live jets leave foam on both faces, push it below the moving pool and release bubbles', () => {
-  const { creek, stats, surface, bubbles, suds } = run(1)
+  const { creek, stats, surface, bubbles, suds, fine: micro } = run(1)
   assert(stats.attached > 0 && stats.dives > stats.returns && stats.returns > 0)
   assert.equal(surface.geometry.instanceCount, stats.surface)
   assert(stats.entrained > 0 && stats.surfaced > 0)
   assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged + stats.entrained)
+  assert(micro.visible && micro.geometry.instanceCount === bubbles.geometry.instanceCount)
+  for (const field of ['parcel', 'shape']) assert.equal(micro.geometry.attributes[field], bubbles.geometry.attributes[field])
+  for (let i = 0; i < micro.geometry.instanceCount; i++)
+    assert.equal(micro.geometry.attributes.shape.getW(i) > 0, i >= 4 * stats.submerged)
   const { parcel: a, shape, span } = surface.geometry.attributes
   const faces = [0, 0]
   let emitted = 0, downstream = 0
@@ -602,7 +606,14 @@ test('bubble batches share poles and longitude seams without changing any submit
 
 test('instanced films blend in the water pass and submerged air samples no attached depth', () => {
   const world = new Scene(), water = new Scene()
-  const { surface, bubbles, suds } = cascadeFoam(world, water, {}, {})
+  const { surface, bubbles, suds, fine } = cascadeFoam(world, water, {}, {})
+  assert.equal(fine.parent, world)
+  assert.equal(motionTag(fine), 0)
+  assert(!fine.visible && !fine.geometry.instanceCount)
+  const { vertexShader: vert, fragmentShader: frag } = fine.material
+  const shader = compile({ vert, frag })
+  assert(!shader.textures.length)
+  for (const name of shader.attributes) assert(fine.geometry.attributes[name])
   assert.equal(surface.parent, water)
   assert.equal(suds.parent, water)
   assert.equal(bubbles.parent, world)

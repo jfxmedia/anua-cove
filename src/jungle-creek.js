@@ -63,6 +63,23 @@ for (let j = 1; j < stations.length; j++) {
 // width variations and the bank blend. Past it, only the pool can win.
 const channelReach = max(...creekPath.map(p => p.x)) + max(...creekPath.map(p => p.width)) + .093 + .047 + .6
 
+// Long-term scour follows the two neighbouring chutes. The faster
+// branch enters farther back in the cleft. Both jets are moving toward
+// the outlet as they dive, leaving a common hollow with a long tail.
+// Keep the high side of the cut inside the toe of the supporting slabs.
+export function plungeCut(x, z) {
+  const run = x - landing, side = z - falls.z
+  if (run <= -2.3 || run >= .64 || abs(side) >= 1.4) return 0
+  const bend = side - .08 * sin(3.1 * run) - .03
+  const slot = ramp(.04, .28, side) * ramp(.78, .35, side)
+  const along = run + .43 - .23 * slot
+  const span = 1.16 + .13 * ramp(.2, -1.3, run) + .035 * sin(run * 8 + side)
+  const q = (along / (along > 0 ? .86 : 1.8)) ** 2 + (bend / span) ** 2
+  if (q >= 1) return 0
+  const toe = ramp(.255 + .36 * slot, -.15 + .25 * slot, run)
+  return .83 * (1 - q) ** 2 * toe
+}
+
 // Positive bank distances are dry. Width, depth and current vary together.
 // The same cross-section drives ground, contact, planting and the GPU atlas.
 export function creekAt(x, z) {
@@ -89,14 +106,13 @@ export function creekAt(x, z) {
   const scallop = .18 * sin(1.42 * x + .58 * z) + .12 * cos(2.13 * z - .5 * x)
   let bank = (radius - 1) * pool.rz + scallop
   let level = falls.y
-  // Flood a single gravel shelf under the jets and across the basin.
-  // The gently shoaling margins and the creek share its 28 cm datum.
+  // Retain the shallow gravel shelf on the approach and at the banks.
   const apron = ramp(falls.x - 3.6, falls.x - 1, x) * ramp(2.6, .55, abs(dz))
   bank = mix(bank, x - falls.x + .34, apron)
-  let depth = .28 * mix(ramp(0, 1.65, -bank), 1, apron)
+  let depth = .28 * mix(ramp(0, 1.65, -bank), 1, apron) + plungeCut(x, z)
   // Broad, slow throughflow turns toward the narrow outlet. Keep the
   // faster impact current confined to a tongue below the falling water.
-  const drift = discharge / (2 * pool.rz - 1.65) / .28
+  const drift = discharge / (2 * pool.rz - 1.65) / max(.28, depth)
   let vx = -drift - .27 * ramp(landing - 2.5, landing - .35, x) * ramp(1.06, .2, abs(dz))
   let vz = -.85 * drift * ramp(falls.x - 1.6, pool.x - 1, x)
   const candidates = x <= channelReach + bank && cells.get(key(x, z))
@@ -158,8 +174,7 @@ export function creekBed(x, z, h) {
   const c = creekAt(x, z)
   if (!c) return h
   const { level, bank, depth } = c
-  // Even when all three undulations coincide the resting depth stays
-  // under a foot, without flattening the low points with a hard clamp.
+  // Keep the same gravel relief through the scoured bed and shallow shelf.
   const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
   const rim = max(0, bank)
   const y = level - depth + gravel + rim * (.34 + .058 * sin(x + z * .4))

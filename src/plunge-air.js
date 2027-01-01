@@ -1,42 +1,45 @@
 import { rate } from './cascade.js'
 import { insideBody } from './cascade-contact.js'
-import { rng } from './coast.js'
+import { land, rng } from './coast.js'
 import { ledgeWall, poolWallBound } from './falls-rock.js'
 import { falls, landing } from './jungle-creek.js'
 import { atlasWriter } from './shore-atlas.js'
 
 const { floor, min, max, sqrt } = Math
 const dt = 1 / rate
-// Full discharge carries about 1,100 live pockets. Keep headroom for
-// short coincident bursts without re-allocating either instance buffer.
-export const pocketCapacity = 1536
+// At high discharge the downflow and buoyant return coexist for
+// several seconds. Keep transient headroom without growing either draw.
+export const pocketCapacity = 3072
 
-// Pack four 7 cm layers under the current map, one per channel. Each
-// resolved bubble carries a swarm of smaller ones. Split its extinction
-// continuously between the nearest layers as it sinks and rises.
-const w = 96, h = 64, ppm = 25, layer = .07
+// Two adjacent RGBA tiles below the current chart. The eight layers
+// follow the waterline down to the gravel. Channels 3 and 4 meet
+// continuously across the tile boundary.
+const w = 96, h = 64, ppm = 25, layer = .14
+export const plumeWidth = 2 * w
 const x0 = landing - 2.56, z0 = falls.z - h / (2 * ppm)
 export function plungeVolume(atlas, left, top) {
-  const bytes = new Uint8Array(w * h * 4)
+  const bytes = new Uint8Array(plumeWidth * h * 4)
   const depth = new Float32Array(bytes.length)
-  const write = atlasWriter(atlas, bytes, left, top, w, h, true)
+  const write = atlasWriter(atlas, bytes, left, top, plumeWidth, h, true)
   let active = false
-  function scatter(x, z, d, r) {
+  function scatter(x, z, d, r, air) {
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
-    const t = min(3, max(0, d / layer - .5)), k = min(2, floor(t)), f = t - k
-    const reach = ppm * (.061 + .16 * d)
+    const t = min(7, max(0, d / layer - .5)), k = min(6, floor(t)), f = t - k
+    const lower = k < 4 ? k : k + 4 * (w - 1)
+    const step = k === 3 ? 4 * w - 3 : 1
+    const reach = ppm * (.065 + .063 * d)
     const inverse = 1 / (reach * reach)
     // Conserve the integral as the entrained fine air disperses.
-    const mass = (.22 + 52 * r) * min(1, d / r) * inverse
+    const mass = air * (.27 + 52 * r) * min(1, d / r) * inverse
     const right = min(w - 2, floor(a + reach)), end = min(h - 2, floor(b + reach))
     for (let j = max(1, Math.ceil(b - reach)); j <= end; j++) {
       const row = 1 - (j - b) ** 2 * inverse
       for (let i = max(1, Math.ceil(a - reach)); i <= right; i++) {
         const q = row - (i - a) ** 2 * inverse
         if (q <= 0) continue
-        const at = 4 * (i + w * j) + k, opacity = mass * q * q
+        const at = 4 * (i + plumeWidth * j) + lower, opacity = mass * q * q
         depth[at] += opacity * (1 - f)
-        depth[at + 1] += opacity * f
+        depth[at + step] += opacity * f
       }
     }
   }
@@ -57,26 +60,27 @@ export function plungeVolume(atlas, left, top) {
 // half-texel clamp lands on the empty border, never the current map.
 export function plungeGLSL(left, top) {
   return `
+const float plungeSplit=${4 * layer};
 bool inPlunge(vec2 p){
- return all(lessThan(abs(p-vec2(${x0 + w / (2 * ppm)},${falls.z}.)),vec2(${w / (2 * ppm) + .5},${h / (2 * ppm) + .5})));
+ return all(lessThan(abs(p-vec2(${x0 + w / (2 * ppm)},${falls.z}.)),vec2(${w / (2 * ppm) + 1.2},${h / (2 * ppm) + 1.2})));
 }
-vec4 plungeSample(vec2 p){
+vec4 plungeSample(vec2 p,float tile){
  vec2 uv=(p-vec2(${x0},${z0}))*${ppm}.;
  uv=clamp(uv,vec2(.5),vec2(${w - .5},${h - .5}));
- return textureLod(poolMap,(uv+vec2(${left}.,${top}.))/vec2(textureSize(poolMap,0)),0.);
+ return textureLod(poolMap,(uv+vec2(${left}.+tile*${w}.,${top}.))/vec2(textureSize(poolMap,0)),0.);
 }
-vec4 plungeLayers(vec2 p,vec2 drift,float path){
- vec4 d=vec4(.5,1.5,2.5,3.5)*${layer};
- vec4 a=vec4(plungeSample(p+drift*d.x).r,plungeSample(p+drift*d.y).g,
-             plungeSample(p+drift*d.z).b,plungeSample(p+drift*d.w).a);
+vec4 plungeLayers(vec2 p,vec2 drift,float path,float tile){
+ vec4 d=(vec4(.5,1.5,2.5,3.5)+4.*tile)*${layer};
+ vec4 a=vec4(plungeSample(p+drift*d.x,tile).r,plungeSample(p+drift*d.y,tile).g,
+             plungeSample(p+drift*d.z,tile).b,plungeSample(p+drift*d.w,tile).a);
  return a*clamp((path-d)/${layer}+.5,0.,1.);
 }
 // A submerged eye can look sideways along a layer. Integrate only
 // the ray segment inside the cloud's world bounds and in front of
 // the first opaque receiver (or the underside of the surface).
 vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
- const vec3 center=vec3(${x0 + w / (2 * ppm)},${falls.y - 2 * layer},${falls.z}.);
- const vec3 extent=vec3(${w / (2 * ppm)},${2 * layer + .08},${h / (2 * ppm)});
+ const vec3 center=vec3(${x0 + w / (2 * ppm)},${falls.y - 4 * layer},${falls.z}.);
+ const vec3 extent=vec3(${w / (2 * ppm)},${4 * layer + .08},${h / (2 * ppm)});
  vec3 inv=1./mix(ray,vec3(.00001),lessThan(abs(ray),vec3(.00001)));
  vec3 t0=(center-cameraPosition)*inv;
  vec3 spread=extent*abs(inv);
@@ -84,16 +88,42 @@ vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
  float start=max(0.,max(lo.x,max(lo.y,lo.z)));
  float end=min(path,min(hi.x,min(hi.y,hi.z)));
  if(end<=start || amount<=0.)return light;
- float stepSize=(end-start)/12.;
- float density=0.;
- for(int i=0;i<12;i++){
+ float stepSize=(end-start)/20.;
+ float transmission=1.;
+ vec3 radiance=vec3(0.);
+ for(int i=0;i<20;i++){
    vec3 pt=cameraPosition+ray*(start+(float(i)+.5)*stepSize);
-   vec4 weights=max(vec4(0.),1.-abs((level-pt.y)/${layer}-vec4(.5,1.5,2.5,3.5)));
-   density+=dot(plungeSample(pt.xz),weights);
+   float depth=(level-pt.y)/${layer};
+   float tile=step(4.,depth);
+   vec4 weights=depth-vec4(.5,1.5,2.5,3.5)-4.*tile;
+   float density=dot(plungeSample(pt.xz,tile),max(vec4(0.),1.-abs(weights)));
+   // Interpolate the two neighbouring samples at the seam too.
+   if(abs(depth-4.)<.5){
+     vec4 neighbour=plungeSample(pt.xz,1.-tile);
+     density+=(.5-abs(depth-4.))*mix(neighbour.r,neighbour.a,tile);
+   }
+   if(density<=.002)continue;
+   // Resolve the rolling boundary inside each cell. Two oblique
+   // projections carry detail with the downward jet and slower return.
+   // Neither can create air outside the advected particle field.
+   vec2 a=pt.zy+pt.x*vec2(.18,-.28)+t*vec2(.045,.84);
+   vec2 b=pt.xy+pt.z*vec2(-.71,.53)+t*vec2(.22,-.24);
+   vec4 core=foamAt(a*.83,1.);
+   vec4 fringe=foamAt(b*1.28+.054*core.rb,1.);
+   float packedAir=smoothstep(.075,.37,density);
+   vec4 detail=mix(fringe,core,.30+.47*packedAir);
+   float froth=smoothstep(.19,.77,dot(detail.rgb,vec3(.41,.34,.25)));
+   float thickness=density*stepSize*amount*(.45+1.32*froth);
+   float opacity=1.-exp(-thickness*(3.8+10.7*packedAir));
+   // Fine air scatters light back before it can take on the colour
+   // of the entire pool. Only the near water tints that return.
+   float white=smoothstep(.032,.28,density);
+   vec3 glow=mix(vec3(.42,.97,.91),vec3(2.73,2.57,2.28),white);
+   glow*=exp(-vec3(.29,.126,.098)*(length(pt-cameraPosition)+max(0.,level-pt.y)));
+   radiance+=transmission*opacity*glow*(.69+.74*froth);
+   transmission*=1.-opacity;
  }
- float thickness=density*stepSize*amount;
- vec3 glow=ambient*mix(vec3(.29,.78,.68),vec3(.86,.97,.91),smoothstep(.02,.38,thickness));
- return mix(light,glow,.86*(1.-exp(-5.2*thickness)));
+ return light*transmission+ambient*radiance;
 }
 `
 }
@@ -103,16 +133,23 @@ vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
 export function plungeAir(creek) {
   const live = [], spare = [], drift = {}, support = {}
   const volume = creek.plume
-  function emit(e, v, random) {
+  function emit(e, v, supply, random) {
     const p = spare.pop() ?? {}
     const angle = 2 * Math.PI * random(), dx = Math.cos(angle), dz = Math.sin(angle)
-    const speed = .18 + (.28 + .16 * v) * random()
+    const speed = .14 + (.26 + .09 * v) * random()
     const offset = .035 * sqrt(random())
     p.x = e.x + dx * offset
     p.z = e.z + dz * offset
-    p.vx = .51 * e.vx + dx * speed
+    p.vx = .66 * e.vx + dx * speed
     p.vz = .48 * e.vz + dz * speed
-    p.down = v * (.36 + .48 * random())
+    // A coherent jet carries a core of fine air much farther than
+    // a stray filament. Momentum decays as it entrains ambient water.
+    const core = random()
+    p.down = v * (.43 + .55 * core)
+    p.drag = Math.exp(-dt / (.13 + (.12 + .21 * core) * supply))
+    p.outX = dx * speed * .49
+    p.outZ = dz * speed * .49
+    p.air = .88 + core * .64
     p.radius = .002 + .0105 * random() ** 2.4
     p.slip = .105 + 1.67 * sqrt(p.radius)
     p.life = .09 + .36 * random()
@@ -129,16 +166,21 @@ export function plungeAir(creek) {
       vx += drift.x * scale
       vz += drift.z * scale
     }
-    // The jet decays rapidly in the column. The horizontal displacement
-    // persists longer and blends into the local surface current.
-    const relax = p.age ? .13 : .057
+    // At the turn, the sinking core pushes neighbouring parcels
+    // sideways. The upward pressure gradient carries the dispersed
+    // fringe back through a slower column before it joins the surface.
+    const lift = !p.age ? max(0, 1 - p.down / (.85 + p.slip)) : 0
+    vx += p.outX * lift
+    vz += p.outZ * lift
+    const relax = p.age ? .13 : .053
     p.vx += (vx - p.vx) * relax
     p.vz += (vz - p.vz) * relax
     p.x += p.vx * dt
     p.z += p.vz * dt
     if (!p.age) {
-      p.depth = max(0, p.depth + (p.down - p.slip) * dt)
-      p.down *= .86
+      p.depth = max(0, p.depth + (p.down - p.slip - .095 * lift) * dt)
+      p.down *= p.drag
+      p.air *= 1 - .008 * lift
     }
     let y = creek.level(p.x, p.z, falls.y)
     if (p.x > poolWallBound(p.z) - p.radius) {
@@ -149,7 +191,12 @@ export function plungeAir(creek) {
         y = creek.level(p.x, p.z, falls.y)
       }
     }
-    const limit = y - creek.poolBed(p.x, p.z) - p.radius - .006
+    // The 9 cm pressure stencil smooths the sharp turn up into the
+    // foot of a slab. Resolve that last contact on the actual terrain.
+    const floor = creek.poolBed(p.x, p.z)
+    const bottom = y - p.radius - .009
+    const bed = bottom - p.depth < floor + .09 ? max(floor, land(p.x, p.z)) : floor
+    const limit = bottom - bed
     if (limit <= 0) return false
     if (p.depth >= limit) {
       p.depth = limit
@@ -166,12 +213,13 @@ export function plungeAir(creek) {
   function advance(tick, jets, fraction, current, obstacles) {
     if (!volume) return
     const random = rng(Math.imul(tick, 0x27d4eb2d))
+    const supply = sqrt(fraction)
     let weight = random()
     for (const e of jets) {
       if (e.secondary || e.vy >= -.52 || !creek.inPool(e.x, e.z)) continue
-      weight += e.volume * (-e.vy - .52) * (.45 + e.rough) * 2920
+      weight += e.volume * (-e.vy - .52) * (.45 + e.rough) * 2400
       while (weight >= 1 && live.length < pocketCapacity) {
-        emit(e, -e.vy, random)
+        emit(e, -e.vy, supply, random)
         weight--
       }
     }
@@ -190,8 +238,10 @@ export function plungeAir(creek) {
       const y = creek.level(x, z, falls.y)
       if (depth > 0) {
         // Flatten against the interface until the dome breaks through.
-        air.add(x, y - depth, z, radius, 1, min(1.04 - 16 * radius, depth / radius), 1, -1)
-        volume.scatter(x, z, depth, radius)
+        air.add(x, y - depth, z, radius, 1, min(1.04 - 16 * radius, depth / radius), 1, min(depth, p.air))
+        // Fast parcels spend the least time in the entry layers. Their
+        // turbulent wake carries much more fine air than the slow return.
+        volume.scatter(x, z, depth, radius, p.air * (.72 + 1.65 * p.down))
         stats.entrained++
       } else {
         const dx = creek.level(x - .02, z, y) - creek.level(x + .02, z, y)

@@ -73,7 +73,11 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  }
  // A distant background must still show the sun shafts near the eye.
  vec3 scatter=studyOn?vec3(.022,.088,.076)*(.13+.45*facing):vec3(.044,.15,.127)*(.077+.209*facing);
- submerged+=shafts*direct*scatter*spacing;
+ // The shallow forest pool has little suspended sediment away from
+ // the jet. Its bubble cloud is integrated separately along this ray.
+ float clearPool=poolView?smoothstep(.28,.46,level)*(1.-smoothstep(.59,.87,level)):0.;
+ submerged=mix(submerged,c,.46*clearPool);
+ submerged+=shafts*direct*scatter*spacing*(1.-.68*clearPool);
  return mix(c,submerged,smoothstep(-.028,.064,eyeDepth));
 }
 `

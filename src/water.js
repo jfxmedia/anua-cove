@@ -825,7 +825,7 @@ void main(){
  // at wet rocks and leaves, including the short path at the waterline.
  if(creekOptics>0.){
    vec3 poolLight=(ambient*(.44+.56*skyShare)+vis*direct*.41)*vec3(.028,.47,.39);
-   vec3 path=exp(-optical*vec3(1.18,.66,.54)*creekOptics);
+   vec3 path=exp(-optical*vec3(.79,.37,.29)*creekOptics);
    water=water*path+poolLight*(1.-path);
  }
  // The rolling shoulder still filters the bed in full shadow. Only
@@ -920,22 +920,30 @@ void main(){
  // depth. Accumulate front to back so shallow air masks deeper swarms
  // and the far side moves with refraction across the wave fronts.
  if(seePockets){
-   vec4 pockets=plungeLayers(p,underRay.xz*perMetre,min(waterDepth,optical/perMetre));
+   vec2 bendRay=underRay.xz*perMetre;
+   float path=min(waterDepth,optical/perMetre);
+   vec4 pockets=plungeLayers(p,bendRay,path,0.);
+   vec4 deep=vec4(0.);
+   if(path>plungeSplit)deep=plungeLayers(p,bendRay,path,1.);
    // Loose clusters transmit the gravel. Packed air at the entry
    // scatters light many times, whitening the surface of the jet.
-   float density=dot(pockets,vec4(1.));
+   float density=dot(pockets+deep,vec4(1.));
    float entry=smoothstep(.045,.49,poolAir.x);
-   float packing=smoothstep(.07,1.22,density+.59*entry);
+   float packing=smoothstep(.10,.93,density+.59*entry);
    float fine=smoothstep(.18,.75,.7*microFilm.r+.3*microFilm.b);
-   float churnLight=.69+.39*fine+.35*microFilm.g;
-   vec4 scatterAir=1.-exp(-pockets*((.12+1.47*packing)*churnLight*perMetre*sat(foamAmount)));
+   float churnLight=.84+.19*fine+.21*microFilm.g;
+   float extinction=(.14+1.56*packing)*churnLight*perMetre*sat(foamAmount);
+   vec4 scatterAir=1.-exp(-pockets*extinction);
    vec3 pass=1.-scatterAir.xyz;
    vec4 weight=scatterAir*vec4(1.,pass.x,pass.x*pass.y,pass.x*pass.y*pass.z);
    float opacity=dot(weight,vec4(1.));
-   vec3 glow=ambient*(.47+.73*skyShare)+vis*direct*.59;
-   vec3 color=weight.x*vec3(.88,1.,.91)+weight.y*vec3(.48,.86,.73)
-             +weight.z*vec3(.22,.65,.55)+weight.w*vec3(.11,.41,.36);
-   color=mix(color,opacity*vec3(1.21,1.15,1.04),entry);
+   float distant=(1.-opacity)*(1.-exp(-dot(deep,vec4(1.))*extinction));
+   vec3 glow=ambient*(.61+.87*skyShare+.37*packing+.61*entry)+vis*direct*.59;
+   vec3 color=weight.x*vec3(.96,1.,.97)+weight.y*vec3(.76,.95,.89)
+             +weight.z*vec3(.57,.88,.79)+weight.w*vec3(.35,.73,.65)
+             +distant*vec3(.35,.74,.68);
+   opacity+=distant;
+   color=mix(color,opacity*vec3(1.32,1.26,1.12),max(entry,.28*packing));
    water=water*(1.-opacity)+glow*color*churnLight;
    // Only the shallow part of the swarm reaches the rough interface.
    // Resolve the interstices between the independent geometric domes.
@@ -1586,6 +1594,7 @@ void main(){
    film+=(1.-film)*vented*(.16+.46*capsHere);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
+   wallLight.x+=.55*cloud*pack;
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
@@ -1903,6 +1912,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       fragmentShader:
         first +
         'uniform sampler2D poolMap;\n' +
+        'vec4 foamAt(vec2 p,float level){return textureLod(grit,p,level);}\n' +
         creekPlungeGLSL +
         volumeGLSL +
         resolveLight +
@@ -2073,7 +2083,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     breakers,
   })
   const natural = [
-    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
+    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, jetFoam.fine,
+    particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
   ]
   let showMarkers = false
   let simulate = true

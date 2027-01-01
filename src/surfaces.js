@@ -12,7 +12,7 @@ import { fallsLightGLSL } from './falls-light.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { rainBedVertex } from './rain-bed.js'
-import { groundHelpers, groundShader } from './ground-shader.js'
+import { groundHelpers, groundShader, plungeReceiver } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
 import { leafWeather, leafWeatherGLSL, leafFacesGLSL, leafWaterGLSL } from './leaf-weather.js'
 import { windGLSL } from './leaf-wind.js'
@@ -1160,6 +1160,7 @@ ${groundShader}
     }
    #endif
    #if defined(STONE) || defined(PEBBLE)
+    float sediment=depth>.014?plungeBasin(pos.xz,depth):0.;
     // Project at a fixed scale across the scans, including steep faces.
     // The stain is tied to long-term exposure. Only the water film moves.
     vec3 tri=geometric*geometric;
@@ -1202,6 +1203,19 @@ ${groundShader}
    #endif
    base*=mix(vec3(1.),vec3(.39,.414,.398),wet);
    base*=1.-.12*cavity-.19*stream;
+   #if defined(STONE) || defined(PEBBLE)
+    // Below the waterfall, scoured mineral faces replace the intertidal
+    // stain and dark draining coat. Hold sediment in the measured pits
+    // and leave the exposed shoulders bright enough to catch sky fill.
+    if(sediment>0.){
+      float shoulder=smoothstep(.06,.91,1.-cavity+.61*grain);
+      vec3 mineral=linearize(tex.rgb)*vec3(.78,.79,.76);
+      mineral+=vec3(.148,.124,.092)*(.15+.85*shoulder);
+      mineral*=tint*clamp(.74+.51*shoulder+.83*grain,.45,1.48);
+      base=mix(base,mineral,sediment);
+      ao*=1.-.22*sediment*(1.-shoulder);
+    }
+   #endif
    film=skin*sat(.17*wet+.91*coat);
    glaze=skin*sat(.11*wet+.90*coat);
    rough=mix(rough,.405,wet);
@@ -1421,7 +1435,24 @@ ${groundShader}
   #else
    float lightDepth=seaLine-pos.y;
   #endif
-  sunFlux=solarFocus(pos,lightDepth,nl*sh);
+  float receiver=nl*sh;
+  #if ${plungeReceiver}
+   // A partly shaded bed can still see the moving surface overhead.
+   // Share one projection with the direct sun and keep its shadow.
+   receiver=max(receiver,sediment);
+  #endif
+  sunFlux=solarFocus(pos,lightDepth,receiver);
+  #if ${plungeReceiver}
+   if(sediment>0.){
+     float beam=sat(.55*direct.g);
+     float skyReturn=plungeFill(n,sun,sunFlux,beam);
+     #ifndef GROUND
+      skyReturn*=1.64;
+     #endif
+     float opening=(.64+.36*openSky)*(.48+.52*access);
+     fill+=ambient*vec3(1.12,1.,.84)*(sediment*opening*ao*skyReturn);
+   }
+  #endif
  #endif
  #ifdef FOLIAGE
   float leafY=dot(base,vec3(.2126,.7152,.0722));
