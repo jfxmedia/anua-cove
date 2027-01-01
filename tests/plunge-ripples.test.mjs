@@ -91,6 +91,30 @@ test('thin strands combine before quantization and transfer no volume across a d
   }
 })
 
+test('at a fixed impact point an oblique jet pushes its short ripple downstream', () => {
+  for (const ppm of [16, 24]) {
+    // Centre the load on the same cell after the half-tick of travel.
+    // Translating a circular, zero-volume kick would leave its moment zero.
+    const x = 13 * ppm, z = 22 * ppm
+    function impulse(vx, vz) {
+      const strike = { ...hit, i: 1, vx, vz, rough: .8,
+        x: (x + .5) / ppm - vx / 120, z: (z + .5) / ppm - vz / 120 }
+      const [{ cells }] = replay(ppm, 1, [strike])
+      let along = 0, across = 0
+      for (const [i, j, q] of cells) {
+        along += q * (i - x)
+        across += q * (j - z)
+      }
+      return [along, across]
+    }
+    assert.deepEqual(impulse(0, 0), [0, 0])
+    const [push, cross] = impulse(4, 0)
+    assert(push > 0 && cross === 0)
+    assert.deepEqual(impulse(-4, 0), [-push, 0])
+    assert.deepEqual(impulse(0, 4), [0, push])
+  }
+})
+
 test('actual plunge parcels excite both ripple grids at the surveyed landing', () => {
   const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
   const creek = creekWater({ image, userData: { updateRects: new Map() } })

@@ -1,3 +1,4 @@
+import { brinkGLSL, brinkLift } from './brink.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
@@ -10,6 +11,10 @@ import { flowFraction } from './rain-cycle.js'
 // chart keeps the steady current distinct from particle and wave velocity.
 export const creekTop = 576
 const x0 = 3, z0 = 16, ppm = 11.25, top = creekTop, w = 192, h = 132
+// The current chart samples every other height cell, starting at cell zero.
+// Locate the two texel centres straddling the vertical drop in that chart.
+const brinkFlow = (falls.x - x0) * (ppm / 2) + .25
+const feederFlow = Math.ceil(brinkFlow - .5) + .5
 export const creekRows = top + h
 // The spare half below the steady current chart holds the plunge volume.
 export const creekPlungeGLSL = plungeGLSL(w, top + h / 2)
@@ -458,11 +463,11 @@ export function creekWater(atlas, seed) {
     if (!(min(l, r, s, t) > 0 && Math.max(l, r, s, t) <= falls.y)) return NaN
     return interpolate(l, r, s, t, a - floor(a), b - floor(b))
   }
-  function level(x, z, base, time = 0) {
+  function level(x, z, base, time) {
     if (x > 17.1) {
       const site = creekAt(x, z)
       if (!site || site.bank >= .18) return base
-      return site.level + flowFraction(time) * site.lift
+      return site.level + flowFraction(time ?? (previousTick ?? 0) * dt) * site.lift
     }
     if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
@@ -471,8 +476,11 @@ export function creekWater(atlas, seed) {
       rest[i + w] + surface[i + w], rest[i + w + 1] + surface[i + w + 1], u, v)
     if (!y) return base
     // Keep the two water levels separate even within one filter footprint.
-    if (lip(x, z))
-      y = falls.y + (x < falls.x ? 0 : falls.drop + .058 * (x - falls.x))
+    const run = x - falls.x
+    if (run >= 0 && run < .64 && abs(z - falls.z) < 1) {
+      const discharge = flowFraction(time ?? (previousTick ?? 0) * dt)
+      y = falls.y + falls.drop + .058 * run + brinkLift(run, discharge)
+    } else if (lip(x, z)) y = falls.y
     return base + (y - base) * smooth(16.4, 17.5, z)
   }
   // The published current map is the steady survey (also used by wakes).
@@ -542,6 +550,7 @@ export function creekWater(atlas, seed) {
 // Height is unsigned in eighths of a millimetre. Blue holds the signed
 // resting column for refracted light and wake propagation, alpha holds film.
 export const creekGLSL = `
+${brinkGLSL}
 bool inCreekChart(vec2 p){
  return p.y>16.4 && p.y<${z0 + h * dx - dx} && p.x>${x0 + dx} && p.x<${x0 + w * dx - dx};
 }
@@ -551,16 +560,40 @@ vec2 creekTexel(vec2 p){
 vec4 creekCell(vec2 p){
  return textureLod(poolMap,creekTexel(p)/vec2(textureSize(poolMap,0)),0.);
 }
+float brinkLevel(float x,bool upper){
+ return ${falls.y}+(upper?${falls.drop}+.058*(x-${falls.x})+brinkLift(x-${falls.x}):0.);
+}
 float creekHeight(vec4 cell,vec2 p){
  float h=dot(cell.rg,vec2(65280.,255.))/8192.;
  float run=p.x-${falls.x};
- if(abs(run)<.2 && abs(p.y-${falls.z}.)<1.)h=${falls.y}+(run<0.?0.:${falls.drop}+.058*run);
+ if(run>-.2 && run<.64 && abs(p.y-${falls.z}.)<1.)h=brinkLevel(p.x,run>=0.);
  return h;
+}
+// The two levels do not form one tilted surface. Continue the centre's
+// local grade only for a tap across the drop. Keep the other taps intact,
+// including pressure waves and transverse slopes on the pool side.
+float brinkTap(vec2 p,float x,float height){
+ bool upper=p.x>=${falls.x};
+ if(upper!=(x>=${falls.x}) && abs(p.y-${falls.z}.)<1.)return brinkLevel(x,upper);
+ return height;
 }
 vec4 creekCurrent(vec2 p){
  vec2 at=(p-vec2(${x0}.,${z0}.))*${ppm / 2}+.25;
+ float release=0.;
+ // Never filter a feeder sample with the pool. On approach, continue
+ // the survey's quadratic easing from the first clean column to the
+ // launch velocity. Filter air and lift only on their own side too.
+ if(at.x>${feederFlow - 1} && at.x<${feederFlow} && abs(p.y-${falls.z}.)<1.){
+   if(p.x<${falls.x})at.x=${feederFlow - 1};
+   else{
+     float u=(at.x-${brinkFlow})/${feederFlow - brinkFlow};
+     release=1.-u*u;
+     at.x=${feederFlow};
+   }
+ }
  vec4 cell=textureLod(poolMap,(at+vec2(${w}.,${top}.))/vec2(textureSize(poolMap,0)),0.);
- return vec4((cell.rg*255.-128.)/80.,cell.ba);
+ vec2 velocity=(cell.rg*255.-128.)/80.;
+ return vec4(mix(velocity,vec2(-${falls.speed},0.),release),cell.ba);
 }
 vec2 creekFlow(vec2 p){
  return creekCurrent(p).xy;

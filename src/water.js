@@ -1,5 +1,6 @@
 import { upperWater } from './upper-water.js'
 import { rapidSpray } from './rapid-spray.js'
+import { brinkFoldGLSL, brinkLightGLSL } from './brink.js'
 import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
@@ -8,7 +9,8 @@ import { creekPlungeGLSL } from './creek-water.js'
 import { raftSurface } from './raft-surface.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
-import { creekAt, falls, sprayBedCeiling } from './jungle-creek.js'
+import { creekAt, falls, landing, sprayBedCeiling } from './jungle-creek.js'
+import { fallsLightGLSL } from './falls-light.js'
 import { flowFraction } from './rain-cycle.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
@@ -57,6 +59,7 @@ export const waveVert =
   faceAtlasGLSL +
   lipLiftGLSL +
   `
+${brinkFoldGLSL}
 varying float localRain;
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
@@ -110,6 +113,8 @@ void main(){
  }
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
+ if(pos.x>=${falls.x} && pos.x<${falls.x + 1.24} && abs(pos.z-${falls.z}.)<.65)
+   pos.y+=brinkFold(pos.xz,t).x;
  mirrorShelter=waterShelter(pos);
  waterDepth=max(.0,pos.y-bedProfile.y);
  // Keep the centred slope at the waterline and near the camera. Far
@@ -203,10 +208,14 @@ export const waveFrag =
 uniform vec3 clearSun;
 varying float cloudBeam,localRain;
 uniform int mirrorDetail;
-uniform float foamAmount,currentBlend,creekScale,mirrorHeight,causticQuality;
+${brinkFoldGLSL}
+${brinkLightGLSL}
+uniform float foamAmount,currentBlend,mirrorHeight,causticQuality;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
+uniform vec4 fallSpray[3];
+${fallsLightGLSL}
 uniform mat4 projectionMatrix;
 uniform highp sampler2DArray currentMap,rockFlow;
 // A simple crossfade halves the variance of two independent samples
@@ -573,6 +582,7 @@ void main(){
    vec2 across=vec2(-velocity.y,velocity.x);
    slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
  }
+ float rippleFront=0.;
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -597,9 +607,39 @@ void main(){
    }
    // At the spring, falling packets and disturbances supply the broad
    // slope. Corrugate those facets where air and shear disturb the film.
-   float broken=sat(.24*stream.a+1.1*poolAir.x+1.7*length(rebound)+.38*speed);
-   vec2 drape=localGradient+1.42*rebound+(.019+.094*broken)*windlet+
+   // Short capillary folds ride the outgoing pressure front. Use its
+   // resolved curvature and slope, so even the reflected leaves move
+   // with the overlapping ripples after the air has vented.
+   rippleFront=upstream*smoothstep(.008,.145,cap+1.6*length(rebound));
+   float broken=sat(.16*stream.a+1.1*poolAir.x+.48*rippleFront+.38*speed);
+   vec2 drape=localGradient+(1.42+.46*rippleFront)*rebound+(.019+.094*broken)*windlet+
      (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
+   drape+=.095*rippleFront*(sparkleSlope+.61*cSlope);
+   // The pressure grid resolves the broad cavity, but not the small
+   // capillary waves on its rim. Use the two sides of the surveyed
+   // landing for phase and the moving impact for the envelope. Tracking
+   // the instantaneous centre with phase would drag old ripples sideways.
+   if(rippleFront>.001 && fallSpray[2].w>0.){
+     vec2 fromJet=p-fallSpray[2].xz;
+     float reach=fallSpray[2].w*(1.-smoothstep(.22,3.4,dot(fromJet,fromJet)));
+     vec2 delta=p-vec2(${landing.toFixed(5)},${falls.z}.);
+     vec2 left=delta+vec2(.042,.179),right=delta-vec2(.058,.151);
+     vec2 radius=max(vec2(.01),vec2(length(left),length(right)));
+     // omega^2 = g k + (surface tension / density) k^3. The two
+     // wavelengths are 8.5 and 4.8 cm. Damp unresolved wavelets.
+     vec2 k=vec2(74.,131.);
+     vec2 resolved=1.-smoothstep(vec2(1.),vec2(3.3),k*sqrt(dot(dx,dx)+dot(dy,dy)));
+     vec2 phase=k*radius-vec2(27.49,38.06)*t+4.9*a+2.2*b+14.*rebound;
+     vec2 slopeBand=vec2(.079,.045)*resolved*cos(phase)/radius;
+     drape+=rippleFront*reach*(left*slopeBand.x+right*slopeBand.y);
+   }
+   // Follow the moving corrugations into the throat. The cross-current
+   // turns short ripples into lengthwise ribs as the bed falls away.
+   if(p.x>=${falls.x} && p.x<${falls.x + 1.24} && abs(p.y-${falls.z}.)<.65){
+     vec3 riffle=brinkFold(p,t);
+     float throat=(1.-smoothstep(.03,.85,p.x-${falls.x}))*(1.-smoothstep(.35,.6,abs(p.y-${falls.z}.)));
+     drape+=riffle.yz+throat*(vec2(.084,.18)*small+vec2(.071,.16)*textureFlow);
+   }
    slope=mix(slope,drape,upstream);
  }
  float rings=0.,sediment=0.,strike=0.;
@@ -736,6 +776,11 @@ void main(){
     if(eyeDepth<=0. && cameraPosition.x<${falls.x} && pos.x>=${falls.x} &&
        pos.y>${falls.y + falls.drop - .2} && abs(pos.z-${falls.z}.)<1.)discard;
     vec3 below=towardAir(n,-view,pos,length(cameraPosition-pos),sat(history.g*.7+.35*breaking));
+    // A swimmer looking along the feeder sees through the curved
+    // edge as the horizontal ceiling ends above the exposed sill.
+    if(eyeDepth>0. && p.x>=${falls.x} && p.x<${falls.x + .12} && abs(p.y-${falls.z}.)<.56){
+      below=mix(openEdgeLight(pixelCoord,baseDepth,-view),below,smoothstep(.0,.12,p.x-${falls.x}));
+    }
     if(particleEffects && upstream>0. && eyeDepth>0.)
       below=throughPlunge(below,-view,length(cameraPosition-pos),cameraPosition.y+eyeDepth,sat(foamAmount));
     if(excitation>.001){
@@ -817,6 +862,12 @@ void main(){
  // When the real bed is unavailable the deep limit is scattered light,
  // not a bright fictitious sand floor inside the fern-shaded canyon.
  vec3 bottom=mix(vec3(.41,.385,.292)*air*skyShare,lagoon,creekOptics);
+ // The thin launch film turns clear over its actual stone receiver.
+ float lipTurn=0.;
+ if(p.x>=${falls.x} && p.x<${falls.x + .32} && abs(p.y-${falls.z}.)<.54){
+   lipTurn=(1.-smoothstep(.0,.32,p.x-${falls.x}))*(1.-smoothstep(.36,.54,abs(p.y-${falls.z}.)));
+   haze*=1.-lipTurn;
+ }
  #ifdef SEA_PROFILE_BED_LIGHT
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
@@ -832,8 +883,10 @@ void main(){
  // Diffuse return through the clear spring. Preserve the opaque pixel
  // at wet rocks and leaves, including the short path at the waterline.
  if(creekOptics>0.){
-   vec3 poolLight=(ambient*(.44+.56*skyShare)+vis*direct*.41)*vec3(.028,.47,.39);
-   vec3 path=exp(-optical*vec3(.79,.37,.29)*creekOptics);
+   // A clear reach gets its colour mostly from the bed and reflected
+   // canopy. The suspended bubbles below supply their own scattering.
+   vec3 poolLight=(ambient*(.44+.56*skyShare)+vis*direct*.41)*vec3(.037,.32,.23);
+   vec3 path=exp(-optical*vec3(.46,.20,.14)*creekOptics);
    water=water*path+poolLight*(1.-path);
  }
  // The rolling shoulder still filters the bed in full shadow. Only
@@ -917,7 +970,7 @@ void main(){
  float submergedOpacity=0.;
  // Only the short-lived supply and wet film mark the entry. A dense
  // return far below the surface cannot renew this patch or damp a wave.
- float entry=smoothstep(.025,.32,cloud)*smoothstep(.04,.56,plunge);
+ float entry=smoothstep(.08,.52,cloud)*smoothstep(.13,.69,plunge);
  bool seePockets=creekOptics>0. && particleEffects && foamAmount>0. && inPlunge(p);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
  // Dense fresh air shortens the optical path through tinted water.
@@ -927,8 +980,8 @@ void main(){
    float packedCloud=cloud*smoothstep(.16,.76,cloud);
    vec3 milk=(ambient*(.91*skyShare)+vis*direct*.36)*vec3(.83,.92,.91);
    water=mix(water,mix(froth,milk,packedCloud),cloud*(.43+.30*packedCloud));
-   vec3 throat=(ambient*(1.43+.95*skyShare)+vis*direct*.47)*vec3(1.17,1.15,1.05);
-   water=mix(water,throat,entry*(.54+.23*microFilm.r));
+   vec3 throat=(ambient*(1.74+.99*skyShare)+vis*direct*.55)*vec3(1.19,1.17,1.09);
+   water=mix(water,throat,entry*(.62+.22*microFilm.r+.14*rippleFront));
  }
  // Each channel contains the optical contribution of a different
  // depth. Accumulate front to back so shallow air masks deeper swarms
@@ -948,22 +1001,22 @@ void main(){
    vec4 weight=scatterAir*vec4(1.,pass.x,pass.x*pass.y,pass.x*pass.y*pass.z);
    float opacity=dot(weight,vec4(1.));
    float distant=(1.-opacity)*(1.-exp(-dot(deep,vec4(1.))*extinction));
-   vec3 glow=ambient*(.79+.92*skyShare+.73*entry)+vis*direct*.49;
+   vec3 glow=ambient*(.66+.81*skyShare+1.24*entry)+vis*direct*.49;
    vec3 color=weight.x*vec3(1.06,1.08,1.)*(.94+.13*fine)+weight.y*vec3(.73,.96,.86)
              +weight.z*vec3(.51,.82,.74)+weight.w*vec3(.37,.71,.63)
-             +distant*vec3(.23,.54,.47);
+             +distant*vec3(.19,.52,.43);
    opacity+=distant;
    color=mix(color,opacity*vec3(1.25,1.20,1.09),entry);
    water=water*(1.-opacity)+glow*color;
    // Only the shallow part of the swarm reaches the rough interface.
    // Resolve the interstices between the independent geometric domes.
-   float surfaceAir=smoothstep(.07,.64,pockets.r+.52*entry)*sat(foamAmount);
+   float surfaceAir=smoothstep(.12,.74,pockets.r+.43*entry)*sat(foamAmount);
    if(surfaceAir>.001){
      vec4 film=surfaceCells(p+.017*sparkle,vec4(0.),0.,0.,velocity,0.,sqrt(.5*span2),surfaceAir);
      float walls=bubbleWall(film);
      float opening=smoothstep(.16,.81,film.a);
-     float crown=surfaceAir*(.14+.66*walls+.20*opening);
-     vec3 pearl=glow*vec3(1.08,1.,.92)*(.62+.73*fine+.49*walls);
+     float crown=surfaceAir*(.10+.63*walls+.14*opening+.12*rippleFront);
+     vec3 pearl=glow*vec3(1.08,1.,.92)*(.48+.72*fine+.62*walls+.25*rippleFront);
      water=mix(water,pearl,crown);
    }
    submergedOpacity=opacity;
@@ -1020,27 +1073,44 @@ void main(){
  // Let an approaching wave catch a narrow streak of the canopy opening.
  // Distinguish its lit and sheltered slopes with the actual curvature
  // and view direction. A steady river tilt cannot make this highlight.
+ bool movingGlint=false;
  if(creekOptics>0.){
    // Both the short outgoing fronts and the moving pressure slope
    // turn the sky reflection. Leave the upper feeder undisturbed.
    float basinSlope=1.-smoothstep(.14,.35,abs(pos.y-${falls.y}));
    vec2 swell=basinSlope*localGradient;
-   float wave=dot(rebound+.34*swell,.67*view.xz+vec2(-.33,.16));
-   float crestLight=smoothstep(.014,.22,scatter.w+.59*length(swell));
+   vec2 facing=.79*view.xz+.67*mirrorShelter.yz;
+   float wave=dot(rebound+.34*swell,facing);
+   float crestLight=smoothstep(.008,.14,cap+.57*length(swell));
    float rim=smoothstep(.001,.041,wave+.006*crestLight);
    float lee=smoothstep(.003,.045,-wave);
-   // A narrow reflection falls away on both sides of the aligned
-   // facet. Broaden the lobe as its footprint drops below a pixel.
-   float width=.006+.64*min(.035,sqrt(span2));
-   float tilt=wave-.024+.023*sparkle.x+.012*c.y;
-   float glint=.006*width/(width*width+tilt*tilt);
+   // The same small facets which turn the mirrored canopy break the
+   // bright crest into glints. Broaden and dim each unresolved peak.
+   vec2 folds=slope-localGradient-1.42*rebound;
+   float width=.0019+.25*min(.028,sqrt(span2))+.073*min(.08,sigma);
+   float tilt=wave-.022+.68*dot(folds,facing)+.033*sparkle.x;
+   float glint=.0062*width/(width*width+tilt*tilt);
    float openWater=creekOptics*(1.-.69*cloud)*smoothstep(.016,.14,column);
-   // Air seen through clear water gives moving facets a bright
-   // background. Keep the dark backs of waves visible over it.
    float windowAir=submergedOpacity*(1.-entry);
-   water*=1.-(.29+.24*windowAir)*lee*openWater;
-   water+=openWater*ambient*vec3(.76,1.,.97)*(.58+.68*skyShare)*
-          (.024*rim+(.174+.091*basinSlope+.48*windowAir)*crestLight*glint);
+   float shade=(.25+.13*windowAir)*lee*openWater;
+   // An opening in the canopy has a finite width across the crest.
+   // Reject facets tilted too far sideways, breaking up long contours.
+   float yaw=dot(folds+.6*rebound,vec2(-facing.y,facing.x))+.038*c.y;
+   float alignment=1.-smoothstep(.009,.058,abs(yaw));
+   float flash=openWater*crestLight*glint*(.11+.45*rippleFront+.23*windowAir);
+   flash*=.13+.87*alignment*(.38+.62*smoothstep(-.21,.23,sparkle.y+.58*c.x));
+   vec3 silver=ambient*(.42+.65*skyShare)+.55*min(refl,2.5*ambient);
+   // The opaque mirror contains the rock and trees, but misses water
+   // above it. Reflect the same two finite spray columns as the rock film.
+   if(basinSlope>0. && fallSpray[2].w>0. && ray.y>0.){
+     float cone=.014+.37*min(.14,sigma);
+     float upper=reflectedFall(pos,ray,cone,fallSpray[0],fallSpray[1]);
+     float lower=reflectedFall(pos,ray,cone,fallSpray[1],fallSpray[2]);
+     float white=basinSlope*max(upper,lower)*sat(foamAmount)*openWater;
+     flash+=white*(.08+1.38*reflectance)*(.43+.57*microFilm.g);
+   }
+   water=water*(1.-shade)+silver*(.011*rim*openWater+flash);
+   movingGlint=shade>.09 || flash>.024;
  }
  // Carry the fine glints with the same moving cells along the rock.
  vec3 sunGlint=vec3(0.);
@@ -1061,6 +1131,17 @@ void main(){
    sunGlint=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
    water+=sunGlint;
  }
+ // The fast surface bends away from its bed before the first jet.
+ // Match the transparent sheet and stop reusing stationary bed history.
+ if(lipTurn>0.){
+   vec4 foldLight=brinkLight(pos,view,mirrorShelter);
+   // Match the blend unit on the free sheet. Mixing linear light on
+   // just one side turns each highlight into a step at the last row.
+   float film=1.-inletWeight(p.x-${falls.x});
+   vec3 joint=mix(storeLight(bottom),storeLight(foldLight.rgb),foldLight.a*film);
+   water=mix(water,readLight(joint)+sunGlint*film,lipTurn);
+   movingGlint=true;
+ }
  // A reflected cloud and the sun disc can move independently of the
  // current. Reject dominant reflected light using the actual linear
  // contributions, including bright glints at low Fresnel reflectance.
@@ -1068,7 +1149,7 @@ void main(){
  // The resolver separately verifies the underlying geometry and its depth.
  // Expanding rain rings move independently of the column. Reject
  // their history before either clear-water shortcut can tag the bed.
- bool trackWater=!rainHit && trackFrame.x>0. && ink==0. && reflectance<.55 &&
+ bool trackWater=!rainHit && trackFrame.x>0. && !movingGlint && ink==0. && reflectance<.55 &&
     thickness>.01 && column>.008 && breaking<.045 && collision<.04 &&
     stirred<.025 && rings<.02 && excitation<.001 &&
     lifted<.045 && silt<.045 && surge<.06;
@@ -1596,9 +1677,9 @@ void main(){
    // jet can still be full of bubbles under a comparatively open throat.
    float rise=smoothstep(.015,.30,poolAir.y);
    float boil=smoothstep(.023,.24,length(localGradient+rebound));
-   float fold=smoothstep(.24,.66,.56*f.r+.44*microFilm.r+.09*boil);
+   float fold=smoothstep(.29,.71,.56*f.r+.44*microFilm.r+.09*boil);
    float pack=smoothstep(.12,.84,plunge);
-   float film=plunge*mix(.025+.29*fold,.08+.43*fold+rise*(.26+.17*boil),pack);
+   float film=plunge*mix(.012+.18*fold,.05+.32*fold+rise*(.23+.18*boil),pack);
    // Dense pockets emerge in broken shoulders beside the jet. Use the
    // actual lift and short-lived gas together: neither a ripple nor an
    // old drifting patch can keep a bright ring around the landing.
@@ -1611,7 +1692,9 @@ void main(){
    film+=(1.-film)*vented*(.16+.46*capsHere);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
-   wallLight.x+=.55*cloud*pack+.74*entry;
+   // Keep the troughs between the white, lifted lobes. The short
+   // pressure fronts disturb the film only while a jet supplies air.
+   wallLight.x+=.42*cloud*pack+entry*(.65+.67*fold+.37*rippleFront);
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
@@ -1738,7 +1821,8 @@ export function seaAxes(compact) {
   }
   // Terminate the two levels separately at the brink. The moving
   // sheet starts just upstream of the last high column.
-  xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
+  xs.push(falls.x - .035, falls.x, falls.x + .032, falls.x + .079,
+    falls.x + .14, falls.x + .23, falls.x + .365, falls.x + 1.6)
   xs.sort((a, b) => a - b)
   return { xs, zs }
 }
@@ -1876,7 +1960,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     showMesh: uniform(defaultLayers.mesh),
     currentMap: uniform(swash.currentMap),
     currentBlend: uniform(1),
-    creekScale: uniform(1),
+    creekScale: u.creekScale ?? uniform(1),
     surfUV: uniform(new T.Vector4(...surf.uv)),
     surfShift: uniform(new T.Vector2()),
   }

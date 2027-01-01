@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { Scene } from 'three'
-import { creekWater, creekRows } from '../src/creek-water.js'
+import { creekWater, creekRows, creekPlungeGLSL } from '../src/creek-water.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
 import { cascadeFoam } from '../src/cascade-foam.js'
 
@@ -96,6 +96,32 @@ test('the pool can brighten only where the film, fresh air and upward relief coi
       if (!air || !lift || !film) assert.equal(next, old)
       else if (old < 1) assert(next > old && next < 1)
     }
+})
+
+test('sparse returning air leaves the bed visible while a packed entry scatters strongly', () => {
+  const sea = readFileSync(new URL('../src/water.js', import.meta.url), 'utf8')
+  const [, linear, quadratic] = creekPlungeGLSL.match(/vec4 extinction=a\*\(([.\d]+)\+([.\d]+)\*a\)/)
+  const [, clear, extra] = sea.match(/float extinction=\(([.\d]+)\+([.\d]+)\*entry\)\*perMetre/)
+  // Compare equal total atlas values at normal incidence. A compact
+  // source has more optical depth than eight dilute layers after packing.
+  function opacity(a, layers, entry) {
+    const depth = layers * a * (+linear + quadratic * a)
+    return 1 - Math.exp(-depth * (+clear + extra * entry))
+  }
+  assert.equal(opacity(0, 8, 1), 0)
+  assert(opacity(.05, 8, 0) < .25)
+  assert(opacity(.4, 1, 0) > opacity(.05, 8, 0))
+  assert(opacity(.85, 1, 1) > .8)
+})
+
+test('moving facets reflect the canopy and reject history before the clear-water shortcut', () => {
+  const sea = readFileSync(new URL('../src/water.js', import.meta.url), 'utf8')
+  assert.match(sea, /rippleFront=upstream\*smoothstep\([^;]*cap[^;]*length\(rebound\)/)
+  assert.match(sea, /float flash=openWater\*crestLight\*glint[^;]*rippleFront/)
+  assert.match(sea, /vec3 silver=[^;]*min\(refl,/)
+  assert.match(sea, /movingGlint=shade>[^;]+flash>/)
+  assert.match(sea, /bool trackWater=[^;]*!movingGlint/)
+  assert(sea.indexOf('bool trackWater=') < sea.indexOf('waterByte(trackBed,'))
 })
 
 test('fresh air scatters locally and the last upwelling caps cannot brighten dry stone', () => {

@@ -4,6 +4,10 @@ import test from 'node:test'
 import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { land } from '../src/coast.js'
+import { BrushField } from '../src/brush.js'
+import { foliageBed } from '../src/botany.js'
+import { cascadeFlow } from '../src/cascade.js'
+import { SprayFronds } from '../src/spray-fronds.js'
 import { creekPlants, creekStones } from '../src/creek-banks.js'
 import { locate } from '../src/climb-route.js'
 import { indexObstacles } from '../src/collisions.js'
@@ -69,6 +73,31 @@ test('the scree meets the bed and an open channel feeds the waterfall lip', () =
   }
 })
 
+test('broken rock frames the upper feeder with wet faces and submerged gravel on both banks', () => {
+  const sides = [-1, 1].map(() => ({ crest: false, wet: false, gravel: false }))
+  for (const [id, , x, y, z, sx, sy, sz, yaw] of batches) {
+    if (x <= falls.x || x > falls.x + 1 || Math.abs(z - falls.z) > .82) continue
+    assert(!colliders.some(o => o.x === x && o.z === z))
+    const bank = sides[Number(z > falls.z)]
+    const p = meshes[id].attributes.position, c = Math.cos(yaw), s = Math.sin(yaw)
+    let low = Infinity, high = -Infinity
+    for (let i = 0; i < p.count; i++) {
+      const X = x + sx * p.getX(i) * c + sz * p.getZ(i) * s
+      const Y = y + sy * p.getY(i)
+      const Z = z + sz * p.getZ(i) * c - sx * p.getX(i) * s
+      assert(X > falls.x && Math.abs(Z - falls.z) > .24)
+      if (Y <= land(X, Z)) continue
+      const height = Y - creekAt(X, Z).level
+      low = Math.min(low, height)
+      high = Math.max(high, height)
+    }
+    if (high > .12) bank.crest = true
+    if (low < -.01 && high > .025) bank.wet = true
+    if (id === 'pebble-lo' && Number.isFinite(high) && high < 0) bank.gravel = true
+  }
+  for (const bank of sides) assert(bank.crest && bank.wet && bank.gravel)
+})
+
 test('the trailing ferns anchor on exposed rock faces and leave the flow open', () => {
   creekPlants(env)
   const mesh = objects.find(o => o.name === 'Ferns in spring fractures')
@@ -85,6 +114,72 @@ test('the trailing ferns anchor on exposed rock faces and leave the flow open', 
     assert(Math.abs(12 + first - x) < .009)
   }
   assert(roots > 24)
+})
+
+test('curled pinnae expose both sides to spray while preserving the planted rib and player contacts', () => {
+  function frond(pinnae) {
+    const contacts = [], sites = []
+    const brush = {
+      register: () => 1,
+      sample: (...args) => contacts.push(args),
+      spray: { sample: (...args) => sites.push(args) },
+    }
+    let position
+    const { leaf, finish } = foliageBed({ ...env, brush, add(geometry) {
+      position = geometry.attributes.position
+      return { userData: {} }
+    } })
+    const tip = leaf(new Vector3(14, 1, 23), 'maidenhair', 3, .35, .066, .3, 1.1, [1, 1, 1],
+      { steps: 5, cols: pinnae ? 4 : 2, pinnae, twist: .5, swerve: .3 })
+    finish('test', 14, true)
+    return { contacts, sites, tip, point: i => new Vector3().fromBufferAttribute(position, i) }
+  }
+  const before = frond(false), after = frond(true)
+  assert.deepEqual(after.contacts, before.contacts)
+  assert.deepEqual(after.tip, before.tip)
+  for (let row = 0; row <= 5; row++)
+    assert.deepEqual(after.point(10 * row + 2), before.point(3 * row + 1))
+  assert.equal(after.sites.length, 18)
+  const { point } = after
+  for (let row = 5; row <= 10; row++) {
+    const k = row * 5
+    const rim = point(k).lerp(point(k + 4), .5).sub(point(k + 2))
+    const trough = point(k + 1).lerp(point(k + 3), .5).sub(point(k + 2))
+    assert(rim.dot(trough) < 0)
+    for (let j = 0; j < 3; j++) {
+      const [id, x, y, z, r] = after.sites[3 * (row - 5) + j]
+      assert.equal(id, 1)
+      assert(point(k + j + 1).distanceTo(new Vector3(x, y, z)) < .000002)
+      assert(r < before.sites[0][4])
+    }
+  }
+})
+
+test('the real fracture planting intercepts intermittent spray on a few separate hinges', () => {
+  const brush = new BrushField()
+  const spray = brush.spray = new SprayFronds(brush)
+  creekPlants({ ...env, brush, batch() {}, add: geometry => ({ geometry, userData: {} }) })
+  spray.setup(colliders)
+  const flow = cascadeFlow()
+  flow.enableFluid()
+  const seen = new Set()
+  let peak = 0
+  for (let i = 0; i < 60; i++) {
+    flow.advance(i, (x, z, base) => base, () => {})
+    spray.step(flow)
+    for (const blade of spray.active) {
+      seen.add(blade.hinge.id)
+      peak = Math.max(peak, Math.abs(blade.rib.x))
+    }
+  }
+  assert(seen.size > 2 && seen.size < spray.blades.size / 4)
+  assert(peak > .004 && peak <= .024)
+  flow.reset()
+  spray.step(flow)
+  assert.equal(spray.air.length + spray.active.size, 0)
+  assert(brush.data.slice(spray.start, spray.start + spray.count).every(v => !v))
+  flow.fluid.dispose()
+  brush.dispose()
 })
 
 function wade(x, z, yaw) {

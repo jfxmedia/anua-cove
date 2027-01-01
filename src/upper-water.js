@@ -69,7 +69,7 @@ export function upperGrid(firstRow, lastRow) {
 export const upperVertex = cornerGLSL + cloudVertex + rainFieldGLSL + climateGLSL + waterShelterGLSL + wakeSample + `
 uniform sampler2D poolMap;
 ${creekGLSL}
-uniform float t,creekScale;
+uniform float t;
 attribute vec4 stream,section;
 varying vec3 pos;
 varying vec4 current,white,weather;

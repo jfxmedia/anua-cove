@@ -53,7 +53,6 @@ ${shorePagesGLSL}
 uniform sampler2D survey,kicks,poolMap;
 ${creekGLSL}
 ${upperWakeGLSL}
-uniform float creekScale;
 bool upperColumn(vec2 p,inout float level,inout float depth,out bool reach,out vec2 velocity){
  reach=inUpperReach(p);
  velocity=vec2(0.);
