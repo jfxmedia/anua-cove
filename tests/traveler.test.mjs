@@ -8,6 +8,7 @@ import { stepLength } from '../src/gait.js'
 import { rockShape } from '../src/rock-shape.js'
 import { cove, land } from '../src/coast.js'
 import { footholds, seat } from '../src/footing.js'
+import { turnPose } from '../src/turn-pose.js'
 import { traveler } from '../src/traveler.js'
 
 const bytes = await readFile('public/assets/traveler.glb')
@@ -61,13 +62,21 @@ test('portable traveler has one groom, no hat, and a fully weighted articulated 
   rig.actor.traverse((o) => {
     if (!o.isSkinnedMesh) return
     meshes++
-    const { skinWeight: w, skinIndex: ix } = o.geometry.attributes
+    const { skinWeight: w, skinIndex: ix, position } = o.geometry.attributes
     const v = new T.Vector4()
     for (let j = 0; j < w.count; j++) {
       v.fromBufferAttribute(w, j)
       assert(Math.abs(v.x + v.y + v.z + v.w - 1) < 1e-5)
       v.fromBufferAttribute(ix, j)
       assert(Math.max(v.x, v.y, v.z, v.w) < 52)
+      if (o.name === 'skin' && position.getY(j) < 0.70) {
+        const side = position.getX(j) < 0 ? 'L' : 'R'
+        for (let k = 0; k < 4; k++) {
+          if (!w.getComponent(j, k)) continue
+          const joint = o.skeleton.bones[ix.getComponent(j, k)]
+          assert(joint.name.endsWith(side), `leg ${side} vertex ${j} follows ${joint.name}`)
+        }
+      }
     }
   })
   assert.equal(meshes, 6)
@@ -474,6 +483,69 @@ test('a quick walking reversal bounds the final horizontal shoe correction', () 
     }
     assert(turning > 0.2 * hz)
     rig.dispose()
+  }
+})
+
+test('turn compression follows the outside support and eases out when a ledge gives way', () => {
+  const p = { pivot: 1, stride: 1, swimBlend: 0, turnRemaining: Math.PI / 2 }
+  const planted = { lift: 0 }, free = { lift: 1 }
+  const follow = turnPose()
+  const loaded = { ...follow(p, 1 / 30, 0.06, free, planted, 2) }
+  const inside = turnPose()(p, 1 / 30, 0.06, planted, free, 2)
+  assert(loaded.drop > 2 * inside.drop && inside.drop > 0)
+  assert.deepEqual(follow(p, 0, 0, free, planted, 2), loaded)
+  const mirror = turnPose()({ ...p, turnRemaining: -Math.PI / 2 }, 1 / 30, 0.06, planted, free, 2)
+  assert.equal(mirror.drop, loaded.drop)
+  assert.equal(mirror.neck, -loaded.neck)
+  p.airborne = true
+  const release = follow(p, 1 / 60, 0.03, free, free, 2)
+  assert(release.neck > 0 && release.neck < loaded.neck)
+  for (let i = 0; i < 25; i++) follow(p, 1 / 60, 0.03, free, free, 2)
+  assert.equal(release.weight, 0)
+  p.airborne = false
+  assert.deepEqual(follow(p, 1 / 30, 0.06, free, planted, 2), loaded)
+  assert.equal(follow(p, 1 / 30, 2, free, planted, 2).weight, 0)
+})
+
+test('a reversing traveler looks into the cut and rolls off the rear foot without a hip plunge', () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const directions = new Set()
+    for (const [fast, start] of [[false, 0.6], [false, 0.8], [true, 0.5], [true, 0.825], [true, 0.875]]) {
+      const { p, pose, point, bone, rig } = fixture()
+      const initial = -Math.PI / 2
+      Object.assign(p, { x: -8.25, z: 4, heading: initial, yaw: initial })
+      pose(0)
+      const facing = (name) => {
+        const right = new T.Vector3(1, 0, 0).applyQuaternion(bone(name).getWorldQuaternion(new T.Quaternion()))
+        return Math.atan2(-right.z, right.x)
+      }
+      const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+      let before = point('Hips').y
+      let midTurn = 0
+      for (let frame = 1; frame < hz * (start + 0.85); frame++) {
+        const t = frame / hz
+        p.move({ forward: t < start ? 1 : -1, side: 0, fast }, 1 / hz, t)
+        pose(t)
+        const y = point('Hips').y
+        if (p.pivot > 0.2) {
+          assert(y - rig.actor.position.y > 0.75, 'the rear leg pulled the pelvis too low')
+          assert(Math.abs(y - before) * hz < 3, 'abrupt load change at ' + hz)
+        }
+        before = y
+        const angle = wrap(p.heading - initial)
+        if (Math.abs(angle) < 1.25 || Math.abs(angle) > 2.08) continue
+        const sign = Math.sign(angle)
+        directions.add(sign)
+        const chest = sign * wrap(facing('Chest') - facing('Hips'))
+        const head = sign * wrap(facing('Head') - facing('Hips'))
+        assert(chest > 0 && head > chest + 0.3 && head < 0.88, 'gaze turned back to the camera')
+        midTurn++
+      }
+      assert(midTurn && p.pivot < 0.05)
+      assert(Math.abs(wrap(facing('Head') - p.heading)) < 0.25)
+      rig.dispose()
+    }
+    assert.equal(directions.size, 2)
   }
 })
 

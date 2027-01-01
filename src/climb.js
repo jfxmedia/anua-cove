@@ -346,6 +346,7 @@ function path(r, momentum) {
         }
       }
       if (!hand) return false
+      let toeOff = first ? press - 0.068 : press + 0.19
       if (tall) {
         const initial = entry + (first ? 0 : 0.14)
         let grip = contact(min(h - 0.12, first ? 1.532 : 1.41), s * 0.255, false, initial)
@@ -433,10 +434,17 @@ function path(r, momentum) {
         ])
         reach(arm, at, hand)
         if (h > 1.09 && first) {
-          const pt = contact(h - 1.027, s * 0.168, true)
+          const braceY = h - 1.027
+          const pt = contact(braceY, s * 0.168, true)
           if (pt) {
             hold(leg, grab - 0.143)
             reach(leg, grab + 0.128, pt)
+          } else if (braced) {
+            // Without this foothold the heel can have twice as far to
+            // rise. Keep the usual 56 cm per 180 ms of clip time, but
+            // wait for both hands before drawing the heel off the floor.
+            const extraRise = max(0, braceY - leg.at(-1)[2])
+            toeOff = max(grab, toeOff - extraRise * 0.18 / 0.56)
           }
         }
       }
@@ -497,11 +505,10 @@ function path(r, momentum) {
       }
       // Draw the free heel back and fold the knee toward the chest.
       // Keep the pushing leg long until the new knee clears the edge.
-      const up = first ? press - 0.068 : press + 0.19
       const wide = s * (first ? 0.182 : 0.151)
       const pass = min(lip - 0.276, r.face(h - 0.36, wide) - 0.197, r.face(h - 0.116, wide) - 0.196)
       const last = leg.at(-1)
-      hold(leg, max(last[0] + 0.01, up))
+      hold(leg, max(last[0] + 0.01, toeOff))
       if (first) {
         reach(leg, press + 0.112, [min(last[1] - 0.102, pass - 0.135), h - 0.467, wide, -0.58, 1])
         reach(leg, press + 0.246, [pass - 0.075, h - 0.175, wide, -0.86, 1])
