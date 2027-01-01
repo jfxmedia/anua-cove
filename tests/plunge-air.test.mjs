@@ -41,7 +41,7 @@ test('the same fine air spreads into a wider, less opaque cloud at depth', () =>
     }
     return { area, peak, mass }
   }
-  const shallow = sample(.07), deep = sample(.91)
+  const shallow = sample(.035), deep = sample(.525)
   assert(deep.area > 2 * shallow.area && shallow.peak > 2 * deep.peak)
   assert(Math.abs(deep.mass / shallow.mass - 1) < .06)
 })
@@ -63,7 +63,7 @@ test('a single strike carries air through eight layers and back to the surface a
       const x = parcel.getX(j), y = parcel.getY(j), z = parcel.getZ(j), r = parcel.getW(j)
       const depth = creek.level(x, z, falls.y) - y
       assert(depth > 0 && y - r >= land(x, z))
-      if (depth > .9) deep.set(r, depth)
+      if (depth > .44) deep.set(r, depth)
       else if (deep.has(r)) {
         assert(Math.abs(depth - deep.get(r)) < .02)
         deep.set(r, depth)
@@ -134,7 +134,7 @@ test('the real hydrograph thins the plume and its returning caps without exhaust
       for (let j = instanceCount - entrained; j < instanceCount; j++) {
         const level = creek.level(parcel.getX(j), parcel.getZ(j), falls.y)
         const depth = level - parcel.getY(j)
-        if (depth > .56) deep++
+        if (depth > .32) deep++
         if (parcel.getW(j) > .005) large++
         // Rising bubbles flatten without losing volume until the
         // surface intersects them. The mesh axes are radius multiples.

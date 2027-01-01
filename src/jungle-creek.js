@@ -69,15 +69,17 @@ const channelReach = max(...creekPath.map(p => p.x)) + max(...creekPath.map(p =>
 // Keep the high side of the cut inside the toe of the supporting slabs.
 export function plungeCut(x, z) {
   const run = x - landing, side = z - falls.z
-  if (run <= -2.3 || run >= .64 || abs(side) >= 1.4) return 0
+  if (run <= -3.12 || run >= .64 || abs(side) >= 1.88) return 0
   const bend = side - .08 * sin(3.1 * run) - .03
-  const slot = ramp(.04, .28, side) * ramp(.78, .35, side)
-  const along = run + .43 - .23 * slot
-  const span = 1.16 + .13 * ramp(.2, -1.3, run) + .035 * sin(run * 8 + side)
-  const q = (along / (along > 0 ? .86 : 1.8)) ** 2 + (bend / span) ** 2
+  const slot = ramp(-.13, .36, side) * ramp(.98, .48, side)
+  const along = run + .46 - .13 * slot
+  const span = 1.46 + .23 * ramp(.2, -1.5, run) + .035 * sin(run * 5 + side)
+  const q = (along / (along > 0 ? 1.18 : 2.62)) ** 2 + (bend / span) ** 2
   if (q >= 1) return 0
-  const toe = ramp(.255 + .36 * slot, -.15 + .25 * slot, run)
-  return .83 * (1 - q) ** 2 * toe
+  // Deposited gravel fills the old shaft. The submerged sill turns up
+  // sooner against the rock than the long fan towards the outlet.
+  const toe = ramp(.52 + .12 * slot, -.08, run)
+  return .278 * (1 - q) ** 2 * toe
 }
 
 // Positive bank distances are dry. Width, depth and current vary together.

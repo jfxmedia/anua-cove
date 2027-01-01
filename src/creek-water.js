@@ -180,7 +180,10 @@ export function creekWater(atlas, seed) {
       weights[count] = weight(a - s) * weight(b - t)
       sum += weights[count++]
     }
-    const impulse = momentum * (2.45 + 3.2 * rough + 1.9 * trapped)
+    // A shallower pool redirects more of the diving jet out along
+    // the surface. Keep player and stone impulses at their own gain.
+    const deflection = volume ? 1 + .58 * (1 - smooth(.32, .9, column[center.k])) : 1
+    const impulse = momentum * (2.45 + 3.2 * rough + 1.9 * trapped) * deflection
     // A rising wave meets the jet harder. The work spent entraining air
     // depends on approach normal to the moving surface. Use the previous
     // liquid step so another impact this tick cannot change the answer.

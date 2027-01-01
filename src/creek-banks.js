@@ -150,6 +150,50 @@ export function creekStones(env) {
     }
   })
   plungeGravel(env)
+  gravelBars(env)
+}
+
+// Low, overlapping pockets of rounded gravel collect behind the two
+// jet tracks. The same cut that grades the sand limits the fan. Keep
+// centre spacing proportional to size and leave sand between pockets.
+function gravelBars(env) {
+  const random = rng(481302)
+  const pebble = env.material('pebble', ['STRANDED', 'DOUBLE'])
+  const walls = env.colliders.filter(o => o.creek)
+  const cells = new Map()
+  const key = (u, v) => u + 128 * v
+  for (let bar = 0; bar < 54; bar++) {
+    const x0 = landing - .16 - 2.28 * random() ** 1.42
+    const z0 = falls.z + (random() - .5) * 2.15
+    const span = .13 + random() * .28
+    const tilt = .64 * random() - .32
+    for (let j = 0; j < 47; j++) {
+      const r = Math.sqrt(random()), a = 6.283 * random()
+      const dx = r * span * cos(a)
+      const x = x0 + dx, z = z0 + tilt * dx + r * .56 * span * sin(a)
+      const grade = Math.min(1, plungeCut(x, z) / .20)
+      if (random() > grade) continue
+      const bed = land(x, z)
+      if (walls.some(o => o.shape.height(x, z) > bed)) continue
+      const size = (.017 + .029 * random()) * (.66 + .34 * grade)
+      const u = Math.floor(x * 18), v = Math.floor(z * 18)
+      let crowded = false
+      for (let i = u - 1; i <= u + 1; i++) for (let k = v - 1; k <= v + 1; k++) {
+        const local = cells.get(key(i, k))
+        if (local?.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < (.43 * (size + p.size)) ** 2))
+          crowded = true
+      }
+      if (crowded) continue
+      const index = key(u, v)
+      if (!cells.has(index)) cells.set(index, [])
+      cells.get(index).push({ x, z, size })
+      const tone = .53 + .84 * random(), warm = .14 * random() - .055
+      const y = ground(env, x, z) - size * (.066 + .065 * r)
+      env.batch('pebble-lo', pebble, x, y, z,
+        size * (.70 + .34 * random()), size * (1.55 - .39 * r), size, 6.283 * random(),
+        [tone + warm, tone, tone - warm], false, false, 0)
+    }
+  }
 }
 
 // Survey both shoulders from the open chute. Coarse chips lodge against

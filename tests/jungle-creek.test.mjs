@@ -118,18 +118,25 @@ test('jets share a scoured hollow, leaving the approach shallow and rock foundat
       const x = pool.x + i * .1, z = pool.z + j * .1
       const depth = field.level(x, z, 0) - land(x, z)
       deepest = Math.max(deepest, depth)
-      assert.ok(depth <= 1.14)
-      if (x < pool.x || Math.abs(z - falls.z) > 1.4) assert.ok(depth <= .3048)
+      assert.ok(depth <= .58)
+      if (x < landing - 3.12 || Math.abs(z - falls.z) > 1.88) assert.ok(depth <= .3048)
       if (plungeCut(x, z) > 0) {
         assert.ok(Math.abs(depth - creekAt(x, z).depth) < .023)
         assert.ok(Math.abs(depth - (falls.y - field.poolBed(x, z))) < .07)
       }
     }
   }
-  assert.ok(deepest > 1.05)
-  assert.ok(falls.y - land(landing, pool.z) > .55)
-  assert.ok(falls.y - land(landing - .4, pool.z) > 1)
-  assert.ok(falls.y - land(landing + .19, pool.z + .22) > .55)
+  assert.ok(deepest > .535)
+  let previous = plungeCut(landing - .55, pool.z)
+  for (let step = 6; step <= 31; step++) {
+    const cut = plungeCut(landing - step * .1, pool.z)
+    assert.ok(cut <= previous && previous - cut < .019)
+    previous = cut
+  }
+  assert.ok(previous < .0001)
+  assert.ok(falls.y - land(landing, pool.z) > .44)
+  assert.ok(falls.y - land(landing - .4, pool.z) > .53)
+  assert.ok(falls.y - land(landing + .19, pool.z + .22) > .37)
   for (const b of blocks.filter(b => b.stage === 1)) {
     for (const [j, s] of b.sections.entries()) {
       const z = b.center + b.width * (2 * j / b.count - 1)
@@ -319,12 +326,12 @@ test('walk into the pool, wade to the falls and walk out without swimming', () =
   function walk(n) {
     for (let i = 0; i < n; i++) {
       p.move({ forward: 1, side: 0 }, 1 / 60, ++frame / 60)
-      assert.ok(!p.swimming && !p.airborne && p.depth <= 1.14)
+      assert.ok(!p.swimming && !p.airborne && p.depth <= .58)
       deepest = Math.max(deepest, p.depth)
     }
   }
   walk(260)
-  assert.ok(deepest > 1)
+  assert.ok(deepest > .50)
   assert.ok(p.x > landing - .6 && p.depth > .24 && p.currentX < 0)
   p.yaw = Math.PI / 2
   walk(280)

@@ -579,7 +579,7 @@ void main(){
    vec2 across=vec2(-velocity.y,velocity.x);
    slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
  }
- float rippleFront=0.;
+ float rippleFront=0.,poolChop=0.;
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -607,7 +607,7 @@ void main(){
    // Short capillary folds ride the outgoing pressure front. Use its
    // resolved curvature and slope, so even the reflected leaves move
    // with the overlapping ripples after the air has vented.
-   rippleFront=upstream*smoothstep(.008,.145,cap+1.6*length(rebound));
+   rippleFront=upstream*smoothstep(.003,.091,cap+1.6*length(rebound));
    float broken=sat(.16*stream.a+1.1*poolAir.x+.48*rippleFront+.38*speed);
    vec2 drape=localGradient+(1.42+.46*rippleFront)*rebound+(.019+.094*broken)*windlet+
      (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
@@ -616,9 +616,15 @@ void main(){
    // capillary waves on its rim. Use the two sides of the surveyed
    // landing for phase and the moving impact for the envelope. Tracking
    // the instantaneous centre with phase would drag old ripples sideways.
-   if(rippleFront>.001 && fallSpray[2].w>0.){
+   if(upstream>0. && fallSpray[2].w>0. && abs(pos.y-${falls.y})<.24 && p.x<${falls.x}){
      vec2 fromJet=p-fallSpray[2].xz;
-     float reach=fallSpray[2].w*(1.-smoothstep(.22,3.4,dot(fromJet,fromJet)));
+     float distance2=dot(fromJet,fromJet);
+     float reach=fallSpray[2].w*(1.-smoothstep(.25,23.,distance2));
+     // Long trains travel beyond the short wake stencil. Spread
+     // their energy across the widening front and shoal at the bank.
+     float pressure=smoothstep(.001,.043,length(localGradient)+.7*length(rebound));
+     float supply=sqrt(reach)*upstream*smoothstep(.018,.15,waterDepth);
+     poolChop=supply*(.56+.44*max(pressure,rippleFront))*inversesqrt(1.+.34*distance2);
      vec2 delta=p-vec2(${landing.toFixed(5)},${falls.z}.);
      vec2 left=delta+vec2(.042,.179),right=delta-vec2(.058,.151);
      vec2 radius=max(vec2(.01),vec2(length(left),length(right)));
@@ -629,6 +635,16 @@ void main(){
      vec2 phase=k*radius-vec2(27.49,38.06)*t+4.9*a+2.2*b+14.*rebound;
      vec2 slopeBand=vec2(.079,.045)*resolved*cos(phase)/radius;
      drape+=rippleFront*reach*(left*slopeBand.x+right*slopeBand.y);
+     // Cross the fast and slow gravity waves from the two chutes.
+     // Warp their fronts with advected facets and the solved pressure.
+     vec2 waveNumber=vec2(23.,37.);
+     vec2 omega=sqrt(9.81*waveNumber+.0000728*waveNumber*waveNumber*waveNumber);
+     vec2 path=radius+.034*textureFlow+.023*small+.025*a;
+     vec2 packet=waveNumber*path-omega*t;
+     vec2 filterBand=1.-smoothstep(vec2(1.),vec2(3.3),waveNumber*sqrt(dot(dx,dx)+dot(dy,dy)));
+     vec2 train=vec2(.167,.128)*filterBand*cos(packet)/radius;
+     drape+=poolChop*(left*train.x+right*train.y+.31*windlet+.23*small+
+                      .24*sparkleSlope+.81*localGradient+.65*rebound);
    }
    // Follow the moving corrugations into the throat. The cross-current
    // turns short ripples into lengthwise ribs as the bed falls away.
@@ -800,7 +816,7 @@ void main(){
  #endif
    sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.),1.-enclosure),smoothstep(.0,.058,sun.y));
  vis*=cloudBeam;
- // Refraction changes the light path through water, never the scene lookup.
+ // Refract the view ray through the moving interface.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
  float bentPath=waterDepth*perMetre;
@@ -869,7 +885,15 @@ void main(){
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
  vec3 bedSun=clearSun*(1.-smoothstep(9.,22.,here));
- if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,bedSun),bottom,haze);
+ if(haze<1.){
+   vec4 lens=vec4(0.);
+   if(poolChop>.001 && eyeDepth<=0. && here<10.){
+     float strength=smoothstep(.0,.23,poolChop)*(1.-smoothstep(6.,10.,here));
+     lens=poolLens(view,underRay,thickness,waterDepth,baseDepth,strength);
+   }
+   if(lens.a>0.)bottom=mix(poolBedLight(pixelCoord,baseDepth,bedSun,lens),bottom,haze);
+   else bottom=mix(bedLight(pixelCoord,baseDepth,bedSun),bottom,haze);
+ }
  #endif
  // The bed already contains its own shadow. Light the column and foam
  // using the surface footprint folded into vis above.
@@ -1078,7 +1102,7 @@ void main(){
    vec2 swell=basinSlope*localGradient;
    vec2 facing=.79*view.xz+.67*mirrorShelter.yz;
    float wave=dot(rebound+.34*swell,facing);
-   float crestLight=smoothstep(.008,.14,cap+.57*length(swell));
+   float crestLight=smoothstep(.008,.14,cap+.57*length(swell)+.17*poolChop);
    float rim=smoothstep(.001,.041,wave+.006*crestLight);
    float lee=smoothstep(.003,.045,-wave);
    // The same small facets which turn the mirrored canopy break the
@@ -1107,7 +1131,7 @@ void main(){
      flash+=white*(.08+1.38*reflectance)*(.43+.57*microFilm.g);
    }
    water=water*(1.-shade)+silver*(.011*rim*openWater+flash);
-   movingGlint=shade>.09 || flash>.024;
+   movingGlint=shade>.09 || flash>.024 || poolChop>.001;
  }
  // Carry the fine glints with the same moving cells along the rock.
  vec3 sunGlint=vec3(0.);
