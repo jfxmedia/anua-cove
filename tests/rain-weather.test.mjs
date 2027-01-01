@@ -39,7 +39,7 @@ test('cool forest mist, storm lighting and water history share one replayable wo
   const [sun, sky, fog] = sample(150, 12)
   for (const hour of [6.4, 17.8]) assert(sample(150, hour)[2] > fog + .25)
   const storm = sample(300, 12)
-  assert(storm[0] < .1 * sun && storm[1] < sky && storm[1] > .6 * sky && storm[2] > fog + .4)
+  assert(storm[0] < .1 * sun && storm[1] === sky && sky > 0 && storm[2] > fog + .4)
   assert(sample(300, 0)[0] < .1 * sample(150, 0)[0])
   assert(sample(340, 12)[0] > storm[0])
   assert.deepEqual(sample(300, 12), storm)

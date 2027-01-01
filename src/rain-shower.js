@@ -4,7 +4,6 @@ import { cloudReceiver } from './cloud-shadow.js'
 import { shaftVisibility } from './sun-shafts.js'
 import { climateGLSL } from './crown-cover.js'
 import { radianceGLSL } from './radiance.js'
-import { showerAt } from './rain-cycle.js'
 
 // One static set of wind-driven trails in the existing spray pass. Camera
 // motion selects the nearest copy of each drop, never moves its trajectory.
@@ -106,8 +105,8 @@ export function rainShower(scene, params) {
     mesh.visible = false
     geometry.instanceCount = 0
   }
-  function step(t) {
-    const count = params.eyeDepth.value >= -.028 ? 0 : Math.round(capacity * Math.sqrt(showerAt(t)))
+  function step() {
+    const count = params.eyeDepth.value >= -.028 ? 0 : Math.round(capacity * Math.sqrt(params.rainState.value.x))
     geometry.instanceCount = count
     mesh.visible = count > 0
   }

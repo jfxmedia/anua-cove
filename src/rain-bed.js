@@ -121,12 +121,10 @@ export function rainBed(points, columns, pigment) {
 // signed depth through interpolation so the shoreline can move continuously.
 export const rainBedVertex = `
 #if defined(GROUND) && !defined(SUN_PASS)
-uniform vec4 rainState;
-vec2 rainWater(vec2 site){
+vec2 rainWater(vec2 site,float storage){
  float code=abs(site.y);
  float sill=floor(code/65536.)*.00025;
  float supply=mod(floor(code/256.),256.);
- float storage=rainState.z;
  if(supply>=128.)storage*=.38+.62*storage;
  float rise=mod(supply,128.)*.0005*storage;
  float flow=mod(code,256.)/255.;

@@ -5,12 +5,12 @@ import { offshoreWind } from './sea-wind.js'
 
 // Slow humidity and cloud bands pass independently of the faster island breeze.
 // A fixed clock sample is replayable, including after a seek or a paused flight.
-function airMass(hour, t, state) {
+function airMass(hour, t, state, x, z) {
   const h = wrapHour(hour)
   // The cloud bank precedes the shower, then leaves before the creek
   // empties. Use the same history for wet leaves when seeking or resuming.
-  const rain = showerAt(t)
-  const cloud = stormCloud(t)
+  const rain = showerAt(t, x, z)
+  const cloud = stormCloud(t, x, z)
   const fair = cloudBand(t)
   const overcast = fair + (1 - fair) * cloud
   const vapour = vapourBand(t)
@@ -27,22 +27,22 @@ function airMass(hour, t, state) {
   const supply = smooth(.275, .90, humidity - .15 * mixing)
   // A wet floor continues to supply vapour as the storm clears. Solar
   // heating disperses it sooner at midday than in the two cool shoulders.
-  const residual = groundLoad(t) * (.045 + .09 * cooling)
+  const residual = groundLoad(t, x, z) * (.045 + .09 * cooling)
   const fog = smooth(.50, .95, humidity + residual * (1 - humidity) - .21 * mixing) *
     (1 - .47 * mixing) * (.63 + .37 * Math.max(cooling, cloud))
   state.set(supply, fog, ventilation, overcast)
   return .19 + 1.23 * smooth(.15, 1, humidity)
 }
 
-export function forestWeather(hour, seconds, out, drift) {
+export function forestWeather(hour, seconds, out, drift, x = 0, z = 0) {
   // Reconstruct residual surface water from a short history instead of a frame
   // accumulator. Fog can break first, leaving wet blades after a gust.
   const past = lag => {
-    airMass(hour - 1000 * lag / hourMs, seconds - lag, out)
+    airMass(hour - 1000 * lag / hourMs, seconds - lag, out, x, z)
     return out.x
   }
   const retained = .29 * past(32) + .16 * past(101)
-  const humidity = airMass(hour, seconds, out)
+  const humidity = airMass(hour, seconds, out, x, z)
   out.x = .55 * out.x + retained
   // Integrate the wind harmonics, not the instantaneous velocity times the
   // elapsed clock. Otherwise a gust after a long play session teleports fog.

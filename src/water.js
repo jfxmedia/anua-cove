@@ -1,3 +1,4 @@
+import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
@@ -44,6 +45,7 @@ import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 export const waveVert =
+  rainFieldGLSL +
   cloudVertex +
   cornerGLSL +
   wavesGLSL +
@@ -51,6 +53,7 @@ export const waveVert =
   faceAtlasGLSL +
   lipLiftGLSL +
   `
+varying float localRain;
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
 uniform bool phoneEffects;
@@ -146,6 +149,7 @@ void main(){
    pos.y+=frothHeight+faceOffset;
  }
  cloudBeam=cloudLight(pos);
+ localRain=siteWeather(pos.xz).x;
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
 
@@ -193,7 +197,7 @@ export const waveFrag =
   planktonGLSL +
   `
 uniform vec3 clearSun;
-varying float cloudBeam;
+varying float cloudBeam,localRain;
 uniform int mirrorDetail;
 uniform float foamAmount,currentBlend,creekScale,mirrorHeight,causticQuality;
 uniform vec4 surfUV;
@@ -322,8 +326,9 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
 }
 ${waterMotionGLSL}
 vec4 finishWater(vec3 water,float here){
+ // Raindrops break up the mirror beyond the resolved ripple range.
+ if(eyeDepth<0.)water=mix(water,.32*horizon,.34*localRain*smoothstep(8.,36.,here));
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
- if(rainState.x>0.)water=mix(water,.84*horizon,1.-exp(-rainExtinction(here)));
  // In the distance the column hides the bed. Carry the light in front
  // of it over foam and glints too. The field ray ends at sea level.
  if(here>9. && eyeDepth<0.){
@@ -688,12 +693,12 @@ void main(){
  // Keep rain on the clear interfaces, including the creek and pools.
  // Fade sub-pixel rings and leave the foam, swell and body forces intact.
  bool rainHit=false;
- if(rainState.x>0. && gl_FrontFacing && span2<.0009){
+ if(localRain>0. && gl_FrontFacing && span2<.0009){
    float nearRain=1.-smoothstep(3.,7.,length(cameraPosition-pos));
    float clearRain=nearRain*(1.-smoothstep(.00004,.0009,span2))*
                    (1.-smoothstep(.001,.012,frothHeight))*smoothstep(.0005,.004,column);
    if(clearRain>.001){
-     float rainRate=rainState.x*(1.-.72*headwater*sat(mirrorShelter.x));
+     float rainRate=localRain*(1.-.72*headwater*sat(mirrorShelter.x));
      vec2 rings=clearRain*rainRipples(p,rainRate);
      slope+=rings;
      rainHit=dot(rings,rings)>.000064;

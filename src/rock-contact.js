@@ -358,7 +358,7 @@ export const saturationGLSL = `
 // Direct rain strikes upward faces first. Even a shaded rock receives
 // throughfall. A wall can drain water collected higher on the same scan.
 // Return wetting, mobile supply and the slower loss from sheltered pits.
-vec3 stoneRain(float sky,float up){
+vec3 stoneRain(float sky,float up,vec3 rainState){
  float caught=.42+.58*sat(sky);
  float exposed=smoothstep(-.38,.06,up)*caught;
  float directRain=rainState.x*exposed*(.24+.76*max(0.,up));

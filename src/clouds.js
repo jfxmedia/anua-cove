@@ -1,11 +1,12 @@
 import { Vector4 } from 'three'
 import { rng, smooth } from './coast.js'
 import { sampleCloudNoise as noise } from './cloud-noise.js'
+import { cloudBase as base } from './shower-field.js'
 import { vapourBand } from './rain-cycle.js'
 
 // Metres above the sea. Most of the march resolves the shallow cumuli.
 // The inversion and ice are optically thin crossings behind the towers.
-const base = 725, inversion = 1810, ice = 10200
+const inversion = 1810, ice = 10200
 const cells = 2039, curls = 527, steps = 14
 const wrap = x => x - Math.floor(x)
 const day = hour => Math.cos(hour * Math.PI / 12)
@@ -14,6 +15,7 @@ const day = hour => Math.cos(hour * Math.PI / 12)
 // carry the coarse lobes past the condensation level. Moist, organized
 // regions lose less water to entrainment and can reach the inversion.
 export function cloudField(seed) {
+  const stormCell = new Vector4()
   const random = rng(seed)
   const phase = Array.from({ length: 10 }, random)
   const body = new Vector4(), edge = new Vector4(), lift = new Vector4(), deck = new Vector4()
@@ -49,13 +51,13 @@ export function cloudField(seed) {
       wrap(phase[9] + .47 * along - .29 * across - .00014 * t),
       smooth(.28, .76, damp + .10 * (aloft - .5)))
   }
-  return { body, edge, lift, deck, update }
+  return { body, edge, lift, deck, stormCell, update }
 }
 
 // Sample each column in the frame of the rising air. The broad channel
 // marks regions of sustained lift. Edges in dry air erode first. A small
 // horizontal distortion follows the lobe as it grows, even in calm air.
-function low({ body, edge, lift }, x, z, h, blur) {
+function low({ body, edge, lift, stormCell }, x, z, h, blur) {
   const y = h * lift.x
   const east = (x - y * lift.y) / cells, south = (z + .36 * y * lift.y) / cells
   const a = body.x + east, b = body.y + south
@@ -66,7 +68,15 @@ function low({ body, edge, lift }, x, z, h, blur) {
   const profile = .085 * (1 - smooth(0, .09, h)) +
     h * h * (.46 - .34 * core - .17 * lift.z + .17 * h * h)
   // Retain thin patches when the filter averages away small wet peaks.
-  const excess = mass - body.w - profile + .047 * blur * (1 - edge.w)
+  let excess = mass - body.w - profile + .047 * blur * (1 - edge.w)
+  // Condensation follows the shower up to the existing inversion.
+  // Preserve small-scale erosion and entrainment on the outer lobes.
+  if (stormCell?.w > 0) {
+    const a = (x - stormCell.x - y * lift.y) / stormCell.z
+    const b = (z - stormCell.y + .36 * y * lift.y) / stormCell.z
+    const core = 1 - smooth(.12, 1, a*a + b*b + .52*h*h)
+    excess += stormCell.w * core * (.69 - .2*h)
+  }
   if (excess <= -.035 - erosion) return 0
   const top = 1 - smooth(.81, 1, h)
   if (excess >= .095 + erosion) return top
@@ -125,7 +135,7 @@ export function cloudTransmission(field, ray, layers, dx = 0, dz = 0) {
 }
 
 export const cloudsGLSL = `
-uniform vec4 cloudBody,cloudEdge,cloudLift,cloudDeck;
+uniform vec4 cloudBody,cloudEdge,cloudLift,cloudDeck,stormCell;
 vec3 risingAir(vec2 p,float y){
  vec2 q=(p-vec2(1.,-.36)*(y*cloudLift.y))/${cells}.;
  return cloudBody.xyz+vec3(q,.39*y/${cells}.+dot(q,vec2(.29,-.17)));
@@ -138,6 +148,11 @@ float cloudDensity(vec3 p,float h,float blur,bool detail){
  float profile=.085*(1.-smoothstep(0.,.09,h))+
    h*h*(.46-.34*n.a-.17*cloudLift.z+.17*h*h);
  float excess=mass-cloudBody.w-profile+.047*blur*(1.-cloudEdge.w);
+ if(stormCell.w>0.){
+   vec2 d=(p.xy-stormCell.xy-vec2(1.,-.36)*p.z*cloudLift.y)/stormCell.z;
+   float core=1.-smoothstep(.12,1.,dot(d,d)+.52*h*h);
+   excess+=stormCell.w*core*(.69-.2*h);
+ }
  // Erosion is bounded by +/- .15. Skip both dry air and saturated
  // cores. Distant shadow taps integrate the coarse lobe only.
  if(excess<=-.035-erosion)return 0.;
@@ -214,6 +229,10 @@ vec4 projectedCloud(vec3 v,vec2 offset){
  sunlitCloud=mix(.24*cover,sunlitCloud,elevation);
  float rim=elevation*(pow(forward,32.)+.86*pow(forward,260.));
  float bank=cloudEdge.w;
+ if(stormCell.w>0.){
+   vec2 d=(offset+v.xz*(${base}./rise)-stormCell.xy)/stormCell.z;
+   bank=max(bank,stormCell.w*(1.-smoothstep(.09,1.15,dot(d,d))));
+ }
  vec3 tint=mix(vec3(1.,.965,.92),vec3(1.,.52,.235),warm);
  tint=mix(tint,vec3(.37,.57,.9),darkness);
  vec3 fill=ambient*(cover*(1.15-.32*bank)+.79*height);

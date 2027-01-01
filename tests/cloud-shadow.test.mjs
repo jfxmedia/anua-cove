@@ -1,3 +1,5 @@
+import { rainBeam } from '../src/shower-field.js'
+import { showerAt } from '../src/rain-cycle.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { RedFormat } from 'three'
@@ -8,9 +10,9 @@ import { cloudTransmission } from '../src/clouds.js'
 function survey(seed) {
   const { u, clock } = atmosphere(seed)
   const field = { body: u.cloudBody.value, edge: u.cloudEdge.value,
-    lift: u.cloudLift.value, deck: u.cloudDeck.value }
+    lift: u.cloudLift.value, deck: u.cloudDeck.value, stormCell: u.stormCell.value }
   const sample = (x, z) => cloudTransmission(field, u.sun.value, null,
-    x - u.cloudOrigin.value.x, z - u.cloudOrigin.value.z)
+    x - u.cloudOrigin.value.x, z - u.cloudOrigin.value.z) * rainBeam(showerAt(u.t.value, x, z))
   return { u, clock, sample }
 }
 
