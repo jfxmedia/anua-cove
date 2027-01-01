@@ -6,6 +6,7 @@ import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } fro
 import { markAtlas } from './shore-atlas.js'
 import { plungeVolume, plungeGLSL, plungeDensityGLSL, plumeWidth } from './plunge-air.js'
 import { flowFraction } from './rain-cycle.js'
+import { plungeReturn } from './plunge-return.js'
 
 // Between the coast surveys and the return films. The second, half-scale
 // chart keeps the steady current distinct from particle and wave velocity.
@@ -113,7 +114,7 @@ export function creekWater(atlas, seed) {
       const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
         vx: flowVelocity[k * 2], vz: flowVelocity[k * 2 + 1], jetX: 0, jetZ: 0, pressure: 0,
-        rise: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
+        rise: 0, returnFlux: 0, updraft: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
       cells.push(cell)
       wet[k] = cell
     }
@@ -143,6 +144,7 @@ export function creekWater(atlas, seed) {
   }
   const next = new Float32Array(w * h), air = new Float32Array(w * h), film = new Float32Array(w * h)
   const cascade = cascadeFlow(seed)
+  const returning = plungeReturn(wet, column, w, ppm, rate, weight, cascade.seed)
   const targets = new Array(9), weights = new Float64Array(9)
   const poolStats = { applied: 0, cells: 0, corrected: 0 }
   let poolData, dirty
@@ -170,6 +172,7 @@ export function creekWater(atlas, seed) {
     const i = floor(u), j = floor(v), center = wet[i + w * j]
     if (!center || !(momentum > 0)) return
     const a = u - i - .5, b = v - j - .5
+    if (volume) returning.dive(center, a, b, volume, momentum, mx, mz)
     // Reflect the pressure at a bank. Renormalize the input over the
     // connected wet footprint so no air or thrust leaks onto dry land.
     let sum = 0, count = 0
@@ -266,6 +269,7 @@ export function creekWater(atlas, seed) {
       const spread = fresh[l] + fresh[r] + fresh[b] + fresh[t] - 4 * fresh[k]
       air[k] = vent * (fresh[k] + ax * (fresh[fromX] - fresh[k]) + az * (fresh[fromZ] - fresh[k]) + .054 * spread)
     }
+    returning.advance(next)
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.
     const bias = net / cells.length
@@ -350,6 +354,7 @@ export function creekWater(atlas, seed) {
     previousRange = Infinity
     previousTick = lastInside = undefined
     cascade.reset()
+    returning.reset()
     creek.foamSteps.clear()
     creek.plume.publish(false)
     if (last === undefined) return

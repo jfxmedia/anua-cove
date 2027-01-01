@@ -149,8 +149,14 @@ export function cascadeSkin() {
     const strain = age * launch * (2.15 + 2.2 * c.width)
     const supply = min(1 - strain * strain, vy / (.42 * lift))
     if (supply <= 0) return
+    // Fine necks pinch off early. Estimate the capillary time from
+    // the launch radius, then narrow the connecting thread as the
+    // remaining time to breakup falls. The tip keeps its own arc.
+    const radius0 = .0032 + .0075 * c.width
+    const remaining = 1 - age / (1.32 * sqrt(radius0 ** 3 / .0000728))
+    if (remaining <= 0) return
     const trail = min(age, .078, .15 / launch)
-    const width = min(.006 + .01 * c.width, .19 * trail * hypot(h, vy)) * sqrt(supply)
+    const width = min(radius0, .19 * trail * hypot(h, vy)) * sqrt(supply) * Math.cbrt(remaining * remaining)
     if (width < .0001) return
     if (!threadsLeft) {
       nextThread = v
@@ -169,7 +175,7 @@ export function cascadeSkin() {
       const rise = vy + 9.81 * lag, speed = hypot(h, rise)
       const radius = width * profile[j]
       const froth = drain(c.froth ?? 0, flight, false)
-      const load = supply * (.23 + .77 * profile[j])
+      const load = supply * (.23 + .77 * profile[j]) * min(1, width / .005)
       // Sweep perpendicular to the instantaneous tangent. The narrow
       // ends close along that tangent, one inside the actual rim bead.
       const end = !j ? -1 : j === fanRows ? 1 : 0
@@ -210,7 +216,7 @@ export function cascadeSkin() {
     const x = c.x + vx * age, y = c.y + age * (lift - 4.905 * age), z = c.z + vz * age
     if (y <= c.y) return
     if (vy > 0) ligament(c, age, bit, vy)
-    const r = (.007 + .009 * c.width) * min(1, age * 28, (1 - life) * 6)
+    const r = (.0043 + .006 * c.width) * min(1, age * 39, (1 - life) * 6)
     bead(x, y, z, vx, vy, vz, r, life, c.t, drain(c.froth ?? 0, age, false))
   }
 
