@@ -39,6 +39,12 @@ At `?start=pocket` look along the sandy berm for [beach spider lilies](https://p
 
 Look around two metres up damp trunks for [cockleshell orchids](https://powo.science.kew.org/taxon/urn%3Alsid%3Aipni.org%3Anames%3A1001247-1/general-information). A short, swollen stem supports two or three leathery leaves. Five narrow ribbons hang below the dark upper lip of each flower. The survey finds 49 plants with 57 open flowers. Each orchid and each lily has one contact pivot and shares the existing bark garden or dune material.
 
+## Along the upper creek
+
+Above the falls the banks follow the [riparian zones in El Yunque](https://www.govinfo.gov/content/pkg/GOVPUB-A13-PURL-gpo122818/pdf/GOVPUB-A13-PURL-gpo122818.pdf#page=100). Moss grows on shaded rock faces. Sedges and low ferns fill wet pockets, with larger herbs and flexible shrubs rooted higher up. The broad pools leave space above the water. At the source, hoja santa and cascade palms arch across the last three metres.
+
+Cocoplum and sea grape colonize the exposed coastal slope below the lower valley. Taller stands take over behind them. Rebuild the light maps when [bank planting](../src/upper-flora.js) or [coastal stands](../src/valley-forest.js) change.
+
 ## Shade, leaf water and fog
 
 At `?start=spring&hour=6.4`, compare the low leaves around the creek with exposed palms, then revisit at noon and at 17.8. Enclosure and the local moisture field deepen greens without repainting red spathes, dead litter or silver leaf backs. The [plant finishes](../src/leaf-weather.js) tune colour, retention, beading, film and scale by material and atlas region. These are artistic choices. [Taro wetting measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC6976613/) informed the round beads on taro. Ferns show more of a film.

@@ -33,24 +33,41 @@ function descend(head, distance, unitFlow, grain) {
 
 export function gradeChannel(course, discharge) {
   const source = course.at(-1)
-  let speed = discharge / (2 * source.width * meanDepth(source))
+  const velocity = p => discharge / (2 * p.width * meanDepth(p))
+  const headAt = p => p.level + velocity(p) ** 2 / (2 * g)
+  let speed = velocity(source)
   for (let i = course.length - 2; i >= 0; i--) {
     const p = course[i], up = course[i + 1]
+    if (p.s < 4.2) break
     const distance = up.s - p.s
     const head = speed * speed / (2 * g) + Math.max(0, up.level - p.level)
     const q = discharge / (2 * p.width)
     // Effective coarse gravel (metres), with extra resistance at turns.
     // Large exposed wood and stones displace flow separately in rapids().
     const grain = .052 + .021 * Math.min(1, 3 * Math.abs(p.bend))
-    const velocity = descend(head, distance, q, grain)
+    const flow = descend(head, distance, q, grain)
     const shape = meanDepth(p) / p.depth
     // A spreading jet mixes into the deeper water of a scoured bowl.
     // Keep the high banks and coarse bed inside the wake chart's range.
     const bed = Math.max(.098, p.depth * (.56 + .44 * blend((p.width - .62) / .52)))
-    const depth = Math.min(.46, Math.max(bed, q / (velocity * shape)))
-    const join = blend((p.s - 1.8) / 2.4) * blend((source.s - 3.048 - p.s) / 2)
-    p.depth += (depth - p.depth) * join
-    speed = q / meanDepth(p)
+    const depth = Math.min(.46, Math.max(bed, q / (flow * shape)))
+    p.depth += (depth - p.depth) * blend((source.s - 3.048 - p.s) / 2)
+    speed = velocity(p)
+  }
+
+  // The original waterfall shelf fixes both the bed and velocity at
+  // the outlet. Connect the first gravel bend to it by interpolating
+  // total head. Blending depths here can demand more acceleration
+  // through the narrowing than the available free-surface fall.
+  const toe = course.findLastIndex(p => p.s <= 1.8)
+  const lip = course.findIndex(p => p.s >= 4.2)
+  if (toe < 0 || lip <= toe) return
+  const down = course[toe], up = course[lip]
+  const base = headAt(down), loss = headAt(up) - base
+  for (let i = toe + 1; i < lip; i++) {
+    const p = course[i]
+    const head = base + loss * (p.s - down.s) / (up.s - down.s)
+    if (head > p.level) p.depth *= velocity(p) / Math.sqrt(2 * g * (head - p.level))
   }
 }
 

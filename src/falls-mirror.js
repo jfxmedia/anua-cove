@@ -1,3 +1,4 @@
+import { flowFraction } from './rain-cycle.js'
 import { Vector3, Quaternion } from 'three'
 import { falls, creekAt } from './jungle-creek.js'
 import { land } from './coast.js'
@@ -141,7 +142,7 @@ export function fallsMirror(obstacles, clear) {
       const eye = camera.position
       const look = observer.x > 20 && observer.x < 252 && observer.z > 19 && observer.z < 63
         ? camera.getWorldDirection(dir) : null
-      const base = mirrorHeight(observer.x, observer.z, look)
+      const base = mirrorHeight(observer.x, observer.z, look, observer.x > 17.1 && observer.z > 19 ? flowFraction(time) : 1)
       if (!enabled || eye.z < 18 || eye.z > 28 || eye.x < 6 || eye.x > 20 || eye.y <= falls.y) {
         const leaving = last !== -Infinity
         if (leaving) this.reset()

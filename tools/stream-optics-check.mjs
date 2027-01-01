@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { streamLensGLSL, riverBedGLSL } from '../src/upper-optics.js'
+import { rapidHeaveGLSL, stageDrop, stageSpeed, upperStageGLSL } from '../src/upper-grade.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 // Exercise the same optical functions on known depths. Two exposed
@@ -19,11 +20,23 @@ export async function checkStreamOptics(page) {
       return vec4(2.24,2.24,gl_GlobalInvocationID.y==1?1.6:2.24,2.24);
     }
     #define textureGather neighbors
+    ${upperStageGLSL}
+    ${rapidHeaveGLSL}
     ${streamLensGLSL}
     ${riverBedGLSL}
     void main(){
       int x=int(gl_GlobalInvocationID.x), row=int(gl_GlobalInvocationID.y);
       float t=float(x)*.012;
+      if(row==9){
+        // One quarter second upstream, then the same parcel at the
+        // downstream station. Sweep stage from a dry spell to full flow.
+        float f=float(x)/127.;
+        float supply=.16+.84*f;
+        float drop=upperDrop(2.65-.19*f,supply);
+        float ratio=upperSpeed(.09+.32*f,drop,supply);
+        samples[128*row+x]=vec4(drop,ratio,rapidHeave(4.25,1.,t),rapidHeave(4.,1.,t+.25));
+        return;
+      }
       vec2 hit;
       float travel=.38;
       float confidence=riverHit(vec3(0.,0.,-2.),vec3(.8,0.,-.6),2.,.003,travel,hit);
@@ -35,7 +48,19 @@ export async function checkStreamOptics(page) {
         row==6?0.:.2,row==7?-.1:.24,row==8?.8:0.,.003);
       samples[128*row+x]=vec4(confidence,travel,hit.x,contrast*beam);
     }`
-  const rows = await readProfiles(page, shader, 9)
+  const rows = await readProfiles(page, shader, 10)
+  const stage = rows.pop()
+  let amplitude = 0
+  for (let i = 0; i < 128; i++) {
+    const f = i / 127, supply = .16 + .84 * f
+    const drop = stageDrop(2.65 - .19 * f, supply)
+    const [fall, speed, up, down] = stage.slice(4 * i, 4 * i + 4)
+    assert(Math.abs(fall - drop) < .000001)
+    assert(Math.abs(speed - stageSpeed(.09 + .32 * f, drop, supply)) < .000005)
+    assert(Math.abs(up - down) < .000002)
+    amplitude = Math.max(amplitude, Math.abs(up))
+  }
+  assert(amplitude > .01)
   const focus = []
   for (const [j, row] of rows.entries()) {
     for (let i = 0; i < row.length; i += 4) {
@@ -48,5 +73,5 @@ export async function checkStreamOptics(page) {
     }
   }
   assert(Math.min(...focus) < -.1 && Math.max(...focus) > .1)
-  console.log('Creek refraction, occlusion and moving sun caustics passed')
+  console.log('Creek stage, crest travel, refraction, occlusion and moving sun caustics passed')
 }
