@@ -450,6 +450,33 @@ test('rapid cuts, reversals and stop-starts preserve leg order through every str
   }
 })
 
+test('a quick walking reversal bounds the final horizontal shoe correction', () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const { p, pose, point, rig } = fixture()
+    Object.assign(p, { x: -8.25, z: 4, heading: -Math.PI / 2, yaw: -Math.PI / 2 })
+    pose(0)
+    const shoes = ['FootL', 'FootR']
+    const previous = shoes.map((name) => point(name))
+    let turning = 0
+    for (let frame = 1; frame <= hz * 2; frame++) {
+      const t = frame / hz
+      p.move({ ...forward, forward: t < 0.6 ? 1 : -1 }, 1 / hz, t)
+      pose(t)
+      for (const [i, name] of shoes.entries()) {
+        const next = point(name)
+        if (p.pivot > 0.2) {
+          const dx = next.x - previous[i].x, dz = next.z - previous[i].z
+          assert(Math.hypot(dx, dz) * hz < 5.1, `${name} skipped at ${hz} Hz, frame ${frame}`)
+        }
+        previous[i].copy(next)
+      }
+      if (p.pivot > 0.2) turning++
+    }
+    assert(turning > 0.2 * hz)
+    rig.dispose()
+  }
+})
+
 test('skinned shins and toes stay apart through both directions of a running pivot', () => {
   const { p, rig, pose, bone } = fixture()
   Object.assign(p, { x: -8.25, z: 4, heading: -Math.PI / 2, yaw: -Math.PI / 2 })
