@@ -48,6 +48,8 @@ test('clear windows use a distinct bed code and strong glints stay reactive', as
   assert.match(waterMotionGLSL, /1\.\+q.x\+15\.\*q.y/)
   assert.match(sea, /trackWater=specular<\.09\*total && reflectedLight<\.52\*total/)
   assert.match(sea, /trackBed=optical<\.65 && bedLightShare>\.68\*total/)
+  assert.match(sea, /fineStrength>\.36 && sun.y>\.1 && vis\*direct.g>\.06 && causticQuality>\.5 && bedLightShare>\.32\*total\)\s+trackWater=false;/)
+  assert(sea.indexOf('if(fineStrength>.36') < sea.indexOf('waterByte(trackBed,'))
   assert.match(sea, /trackWater && foam<\.025 && bridge<\.02 && cover<\.02 && sheet>\.98/)
   assert.match(sea, /bool trackWater=!rainHit && trackFrame/)
   assert(sea.indexOf('rainHit=dot(rings,rings)') < sea.indexOf('bool trackWater='))

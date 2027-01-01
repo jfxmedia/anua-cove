@@ -190,7 +190,7 @@ export const waveFrag =
   planktonGLSL +
   `
 uniform int mirrorDetail;
-uniform float foamAmount,currentBlend,creekScale,mirrorHeight;
+uniform float foamAmount,currentBlend,creekScale,mirrorHeight,causticQuality;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
@@ -512,14 +512,24 @@ void main(){
  // wind chop and the slower, trapped water in the lee independent.
  float jet=max(pool,eddy)*speedMask*(1.-channel)*live;
  vec2 slope=vec2(0.);
+ float fineStrength=0.;
  // At full upstream weight the creek slope replaces the whole sea
  // normal. Keep the original gradients and both fields through the bend.
  if(upstream<1.){
    float offshore=smoothstep(5.,21.,here);
    if(offshore<1.){
-     vec2 lens=lensSlope(p,localGradient,waterDepth,t);
+     vec2 ripplePoint;
+     vec2 wind=windSlope(windPointAt(p,trail.xy),t,ripplePoint);
+     vec2 lens=lensSlope(wind,localGradient,waterDepth);
+     float aeration=max(max(history.g,breaking),max(impact,max(scatter.w,trail.z+.66*trail.w)));
+     fineStrength=rippleStrength(waterDepth,aeration,seaWind.x,channel);
+     fineStrength*=1.-smoothstep(.0025,.0121,max(dot(dx,dx),dot(dy,dy)));
+     // Trade some unrelated chop for the small lenses lighting the bed.
+     // Use the pre-discard world footprint, including grazing views.
+     vec2 fine=vec2(0.);
+     if(fineStrength>0.)fine=fineStrength*rippleSlope(ripplePoint,t,rippleWeights(dx,dy));
      slope=shoalLens(lens,localGradient,waterDepth,pool*(1.-channel))
-           +(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
+           +fine+(1.-.33*fineStrength)*(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
    }
    if(offshore>0.){
      // A grazing pixel covers more wavelets than a downward one.
@@ -965,6 +975,10 @@ void main(){
    trackWater=specular<.09*total && reflectedLight<.52*total;
    float bedLightShare=dot(bottom*trans,luma)*(1.-reflectance)*(1.-haze);
    trackBed=optical<.65 && bedLightShare>.68*total;
+   // Direct caustics run across a stationary bed faster than the water
+   // carrying them. Neither the bed nor the column predicts that light.
+   if(fineStrength>.36 && sun.y>.1 && vis*direct.g>.06 && causticQuality>.5 && bedLightShare>.32*total)
+     trackWater=false;
  }
  // A settled opaque film can remain exposed after the column drains
  // below the clear-water limit. Submerged air is also a poor proxy for

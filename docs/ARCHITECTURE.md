@@ -43,6 +43,8 @@ TOUCH=1 node tools/gi-toggle-check.mjs captures/gi-touch
 
 ## Water and shore
 
+In the coastal shallows, `caustic-spectrum.js` supplies the same wake displacement and wind waves to the eye and the sun. `caustics.js` projects the longer waves onto the bed. A band of 16–22 cm ripples is too short for the coarsest ray grid, so each map texel estimates their convergence from the refracted direction. `water.js` uses the matching slope and rejects old lighting in sunlit clear windows. Air, draining films, depth and pixel footprint limit this detail. The waves affect optics only. The WebGPU beach check compares the added light with the area covered by neighbouring refracted rays.
+
 Use `?start=falls` to wade into the shallow pool. The creek's reference flow is 0.12 m³/s after a storm. At low water the source supplies 0.0192 m³/s. See [the rainfall cycle](ISLAND.md#following-the-creek-after-rain). The rock formation is stable across visits. `falls-rock.js` defines twelve overlapping blocks with individual tilts, broken edges and undercuts. `falls-geology.js` builds the visible stone and collision triangles from those sections. The rock shader uses a survey of the undisturbed flow to place darker wet tracks, moss and mineral stains. `creek-banks.js` places scanned boulders, debris and vegetation around the spring. Rebuild the island lighting when those shapes or placements change.
 
 At the 82 cm lip, `cascade.js` divides that flow across up to 16 parcels per tick using surveyed depth and forward speed. On entry or a time jump, the surveyed paths seed an already flowing column. During play the solver advances each parcel from its current position and velocity. A paused camera visiting an inactive spring uses an isolated survey sample.

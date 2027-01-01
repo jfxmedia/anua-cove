@@ -86,9 +86,13 @@ test('projector wind reuse requires bit-identical displaced coordinates and pres
         }
   assert(reused>0 && active>0)
   const source = readFileSync(new URL('../src/caustics.js',import.meta.url),'utf8')
-  assert.match(source, /all\(equal\(floatBitsToUint\(windPoint\),floatBitsToUint\(p\)\)\)\?wind:windSlope\(p,t\)/)
-  assert.match(facetsGLSL, /return slope\*mix\(\.42,\.94,s\)\+windSlope\(p,tm\)\*mix\(\.17,\.91,s\);/)
-  assert.match(source, /return slope\*mix\(\.42,\.94,s\)\+wind\*mix\(\.17,\.91,s\);/)
+  assert.match(source, /all\(equal\(floatBitsToUint\(windPoint\),floatBitsToUint\(p\)\)\)\?wind:windSlope\(p,t,unused\)/)
+  const eye = readFileSync(new URL('../src/water.js',import.meta.url),'utf8')
+  assert.match(facetsGLSL, /return p-\.076\*wake;/)
+  assert.match(facetsGLSL, /return slope\*mix\(\.42,\.94,s\)\+wind\*mix\(\.17,\.91,s\);/)
+  assert.match(source, /windPoint=windPointAt\(p,wake.xy\)/)
+  assert.match(eye, /windSlope\(windPointAt\(p,trail.xy\),t,ripplePoint\)/)
+  for (const shader of [source, eye]) assert.match(shader, /shoalLens\(lensSlope\(wind,|lens=lensSlope\(wind,/)
 })
 
 test('the actual caustic material translates on its existing bindings', () => {
