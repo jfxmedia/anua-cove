@@ -494,6 +494,13 @@ void main(){
       tint=vec3(-1.,shade.g,fract(dot(centre,vec2(.731,1.341))));
      }else
     #endif
+    #if defined(GROUND) && defined(LOCAL_COLOR) && !defined(CLIFF)
+     if(shade.b>=2.){
+      float height=floor(.5*shade.b);
+      seaLine=height/512.;
+      tint.b=shade.b-2.*height;
+     }else
+    #endif
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
    #endif

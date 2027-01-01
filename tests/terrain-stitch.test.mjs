@@ -1,7 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { terrain, series, grid } from '../src/geometry.js'
-import { land } from '../src/coast.js'
+import { land, pigments } from '../src/coast.js'
+import { creekAt } from '../src/jungle-creek.js'
 import { terrainStrip, distantGrid, weldTerrainNormals } from '../src/terrain-detail.js'
 import { floorSample } from '../src/trail-floor.js'
 
@@ -141,6 +142,17 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     }
   }
   for(const [i,centre] of valley.entries()){
+    // A wet channel above the atlas still needs gravel and a wet margin.
+    const {position,shade}=centre.geometry.attributes
+    let wet=0
+    for(let k=0;k<position.count;k++){
+      if(shade.getZ(k)<2)continue
+      const [x,y,z]=point(position,k), c=creekAt(x,z)
+      assert(Math.abs(Math.floor(shade.getZ(k)/2)/512-c.level)<.001)
+      assert(Math.abs(shade.getZ(k)%2-pigments(x,z,y)[2])<.001)
+      if(y<c.level)wet++
+    }
+    assert(wet>40)
     const sides={}, frame=frames.slice(4*i,4*i+4)
     for(const attr of ['position','normal']){
       const lines=frame.map(m=>{

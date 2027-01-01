@@ -1,5 +1,5 @@
 import { upperStones } from './upper-stones.js'
-import { falls } from './jungle-creek.js'
+import { creekAt, falls } from './jungle-creek.js'
 import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
@@ -344,7 +344,13 @@ export function terrain(env) {
     const paint = new Float32Array(3 * points.count)
     for (let i = 0; i < points.count; i++) {
       const x = points.getX(i), z = points.getZ(i), y = points.getY(i)
-      const color = pigments(x, z, y)
+      const creek = creekAt(x, z)
+      const color = pigments(x, z, y, creek)
+      // The falls height chart ends well before the upper springs. Keep
+      // the local waterline in whole units of the blue pigment channel,
+      // leaving [0, 2) for the original colour. Decode before interpolation.
+      if (x > 17.1 && creek && creek.bank < 1.15)
+        color[2] += 2 * Math.round(512 * creek.level)
       if (headland && x > 470 && y > -4) {
         // Negative blue is exposed bedrock. The beach uses positive
         // values for shells. Fade the rock into the turf at the lip.

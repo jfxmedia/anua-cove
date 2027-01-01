@@ -138,8 +138,19 @@ for (const p of folds) {
     assert.equal(scene.split('textureSampleLevel(img_' + name + ',').length - 1, 1)
   assert(!fragment.includes('textureGather(0, img_extraLight,'))
 }
+// Each upper channel layout uses the existing bed resolve and moving
+// pressure grid. Neither needs the volume of air below the waterfall.
+const upper = litPrograms.filter(p => p.attributes.includes('stream') && p.attributes.includes('section'))
+assert.equal(upper.length, 2)
+assert.equal(upper.filter(p => p.separateSea).length, 1)
+for (const p of upper) {
+  for (const name of ['wavelets', 'under', 'depth', 'lightField', 'mirror'])
+    assert(p.textures.some(t => t.name === name))
+  assert.match(modules[p.vertex], /^fn wakeMotion\w*\(/m)
+  assert.match(modules[p.fragment], /^fn waterByte\w*\(/m)
+}
 // Check both sea layouts and the scenery resolve independently.
-const contactPrograms = litPrograms.filter((p) => !folds.includes(p))
+const contactPrograms = litPrograms.filter((p) => !folds.includes(p) && !upper.includes(p))
 assert.equal(contactPrograms.length, 3)
 assert(contactPrograms.some((p) => p.separateSea))
 assert(contactPrograms.some((p) => !p.separateSea))
