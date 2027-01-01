@@ -742,6 +742,20 @@ void main(){
        haze*=1.-recover;
      }
    }
+ }else if(pool>.45 && channel==0. && haze>.005 && thickness<2.8){
+   // At low angles the eye can see a submerged stone beyond the top
+   // of a bore. Keep the original opaque pixel and its caustic lighting.
+   float span=thickness*length(cameraPosition-pos)/here;
+   vec3 hit=pos-view*span;
+   float overlap=min(pool,poolMix(hit.xz));
+   if(overlap>.45 && span<2.8 && channelMix(hit.xz)==0.){
+     float level=dot(basin(hit.xz).rg,vec2(65280.,255.))/32768.-1.;
+     float wetDepth=level-hit.y;
+     float recover=coastalBedConfidence(wetDepth,waterDepth,level-pos.y,span)
+                   *smoothstep(.45,1.,overlap)*smoothstep(.005,.055,haze);
+     optical=mix(optical,max(0.,wetDepth)*perMetre,recover);
+     haze*=1.-recover;
+   }
  }
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);

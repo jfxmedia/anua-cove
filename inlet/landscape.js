@@ -8,6 +8,7 @@ import {
   dFdx,
   dFdy,
   dot,
+  inversesqrt,
   floor,
   fract,
   step,
@@ -83,17 +84,23 @@ function inletSand(maps, p) {
   const w = smoothstep(.185, .78, vec3(pair.x.add(pair.y).oneMinus(), pair))
   const weights = w.div(w.x.add(w.y).add(w.z))
   const delta = vec2(side.mul(-2).add(1), 0)
-  const uv = p.mul(.59), dx = dFdx(uv), dy = dFdy(uv)
+  const dx = dFdx(p), dy = dFdy(p)
+  const detail = smoothstep(.0016, .0256, max(dot(dx, dx), dot(dy, dy))).oneMinus()
+  const gain = detail.mul(inversesqrt(dot(weights, weights)))
   const taps = [corner, corner.add(delta), corner.add(delta.yx)].map(id => {
     const seed = fract(id.xyx.mul(vec3(.1031, .11369, .13787)))
     const key = seed.add(dot(seed, seed.yzx.add(19.19)))
-    return uv.add(fract(key.xx.add(key.yz).mul(key.zy)))
+    const offset = fract(key.xx.add(key.yz).mul(key.zy))
+    const scale = fract(key.y.add(key.z).mul(key.x)).mul(.12).add(.53)
+    return { uv: p.mul(scale).add(offset), dx: dx.mul(scale), dy: dy.mul(scale) }
   })
-  const sample = map => {
-    const read = at => texture(map, at).grad(dx, dy).rgb
-    return read(taps[0]).mul(weights.x).add(read(taps[1]).mul(weights.y)).add(read(taps[2]).mul(weights.z))
+  const sample = (map, mean) => {
+    const read = at => texture(map, at.uv).grad(at.dx, at.dy).rgb
+    const value = read(taps[0]).mul(weights.x).add(read(taps[1]).mul(weights.y)).add(read(taps[2]).mul(weights.z))
+    return mean.add(value.sub(mean).mul(gain)).clamp()
   }
-  return { color: sample(maps.sand), normal: sample(maps['sand-n']) }
+  // Three decodes the sRGB pigment into linear light before filtering.
+  return { color: sample(maps.sand, vec3(.672, .61, .515)), normal: sample(maps['sand-n'], vec3(.5, .5, 1)) }
 }
 
 function shore(scene, maps, { t, rain, field, current }) {

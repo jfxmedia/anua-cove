@@ -1,6 +1,13 @@
 // The opaque pass and water share a pixel grid. Moving the lookup, even
 // with a depth guard, stretches the bed around foreground silhouettes.
 export const refractionGLSL = `
+// Recover a nearby rock or sand pixel only while its own surface is
+// underwater. Across a long ray or a sharp drop the column at entry
+// is a poor guide to the submerged path. Keep the haze there.
+float coastalBedConfidence(float wetDepth,float column,float levelChange,float span){
+ return smoothstep(.004,.05,wetDepth)*(1.-smoothstep(.055,.28,wetDepth-column))*
+        (1.-smoothstep(.10,.29,abs(levelChange)))*(1.-smoothstep(1.15,2.8,span));
+}
 // The eye-depth gap closes at the visible contact. Invert the surface
 // pixel basis to measure distance perpendicular to it in world metres.
 // Positive gap points into the water, so the rising lip tilts the other way.

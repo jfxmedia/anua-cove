@@ -55,9 +55,12 @@ async function checkMip(page, size) {
       vec2 p=vec2(x-64,(y-${offset + 1})%32-16)*vec2(.183,.371);
       float pitch=band<2?1./.47:1./(.47*.87);
       vec2 shift=band%2==0?vec2(pitch,0.):vec2(0.,pitch);
+      // Also check the two basis vectors of the new triangular grid.
+      if(band==4)shift=vec2(1.,0.)/1.23;
+      if(band==5)shift=vec2(.5,.8660254)/1.23;
       samples[at]=vec4(bed(p),bed(p+shift));
     }`
-  const rows = await readProfiles(page, shader, offset + 1 + 4 * 32, initial)
+  const rows = await readProfiles(page, shader, offset + 1 + 6 * 32, initial)
   assert.equal(rows[offset][0], 0)
   assert.equal(rows[offset][4 * 32], 1)
   assert(rows[offset][4 * 32 + 3] < -.15)
@@ -80,7 +83,7 @@ async function checkMip(page, size) {
       }
       const n = data.length / 4
       const r = (n * xy - x * y) / Math.sqrt((n * xx - x * x) * (n * yy - y * y))
-      assert(Math.abs(r) < .15, 'Sand repeated or lost contrast at the old pitch, r=' + r)
+      assert(Math.abs(r) < .15, 'Sand repeated or lost contrast at ' + size + ' texels, r=' + r)
       worst = Math.max(worst, Math.abs(r))
     }
   }

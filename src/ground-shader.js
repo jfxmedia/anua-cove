@@ -49,7 +49,7 @@ TerrainSample beachScan(vec2 at,vec2 dx,vec2 dy,vec2 eye,float detailWeight){
  }
  // A weighted average loses grain contrast where several patches meet.
  // Restore variance about the common palette, then let the mips settle.
- float gain=detailWeight*min(1.48,inversesqrt(dot(weights,weights)));
+ float gain=detailWeight*inversesqrt(dot(weights,weights));
  return TerrainSample(clamp(mean+(color-mean)*gain,0.,1.),
                      clamp(flatBed+(relief-flatBed)*gain,0.,1.));
 }
