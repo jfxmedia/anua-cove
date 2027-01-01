@@ -75,12 +75,13 @@ test('reproducible drop tile stores curved normals, thickness and varied formati
 test('plant finishes keep the dry scan and add one filtered water sample only to lit leaves', () => {
   const shader = m => compile({ defines: m.defines, vert: m.vertexShader, frag: m.fragmentShader })
   const u = { multisample: { value: true } }
-  const ids = 'frond parlor pachira ramon ridge blade musa epiphyte monstera quequeste arum fern calathea bloom sward grass'.split(' ')
+  const ids = 'coastal-leaf frond parlor pachira ramon ridge blade musa epiphyte monstera quequeste arum fern calathea bloom sward grass'.split(' ')
   assert.deepEqual(Object.keys(leafWeather).sort(), ids.sort())
   assert(leafWeather.frond[0] < leafWeather.parlor[0] && leafWeather.fern[2] < leafWeather.monstera[2])
   for (const id of ids) {
     const flags = ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'FLEX']
     if (['grass', 'blade', 'musa', 'frond', 'bloom'].includes(id)) flags.push(id.toUpperCase())
+    if (id === 'coastal-leaf') flags.push('COAST_PALM')
     const normal = (id === 'grass' ? 'sward' : id) + '-n'
     const textures = { [normal]: {}, 'leaf-water': {} }
     const m = makeSurface(u, textures, id, flags)

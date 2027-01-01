@@ -51,8 +51,6 @@ and roughness. The curled surfaces, tufts and placement are authored for Anua.
 
 https://polyhaven.com/a/palm_tree_bark
   Dimitrios Savva, Rico Cilliers                                            bark
-https://polyhaven.com/a/palm_bark
-  Charlotte Baglioni (CC0)                                   coastal-palm-bark
 https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
   Greg Zaal, Jarod Guest                                                    HDR sky
 
@@ -94,7 +92,7 @@ Some rock and foliage sizes and tones have been changed to suit the setting.
 The compound leaf sprays use individual leaflets and relief from the
 CC0 Pachira aquatica 01 scan credited above. The scanned branches and
 terminal cluster positions guide the new shoots. Procedural drawings of
-coconut and parlor palm leaves, ginger, taro, beach runners and climbers
+coconut, coastal and parlor palm leaves, ginger, taro, beach runners and climbers
 carry detail from the Quixel scans listed below. Palm fruit, beach lilies
 and cockleshell orchids use original geometry. Methods and plant references
 are listed in docs/FLORA.md in the source repository.
