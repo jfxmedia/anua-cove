@@ -221,7 +221,7 @@ test('a single pool strike raises staggered domes that burst while the film drif
   assert(!suds.visible && surface.visible)
 })
 
-test('orbiting caps gather against the wet wall without jumping into the rock at a fracture', () => {
+test('drifting caps gather against the wet wall without jumping into the rock at a fracture', () => {
   // Exaggerate the ripple to force the bounded correction to its last pass.
   const level = (x, z) => falls.y + .086 * Math.sin(46 * x + 8 * z)
   const { step, reset, suds, surface } = cascadeFoam(new Scene(), new Scene(), {}, { level })
@@ -247,7 +247,7 @@ test('orbiting caps gather against the wet wall without jumping into the rock at
       }
     }
   }
-  assert(caps > 2400 && touches > 250)
+  assert(caps > 2400 && touches > 250, String([caps,touches]))
 })
 
 test('pool caps wrap around an entering stone and a wading limb at the actual ripple height', () => {
@@ -619,4 +619,36 @@ test('instanced films blend in the water pass and submerged air samples no attac
     assert.equal(maps.includes('depth'), material !== bubbles.material)
     assert.equal(maps.includes('shoreBubbles'), material === surface.material)
   }
+})
+
+test('a plunge group deforms in the flow instead of carrying a rotating texture card', () => {
+  const hit = { i: 0, stage: 2, x: landing - .3, y: falls.y, z: falls.z,
+    vx: -1, vy: -3, vz: 0, volume: .002, rough: 1 }
+  const cascade = { tick: 0, strikes: [hit] }
+  const { step, suds, surface } = cascadeFoam(new Scene(), new Scene(), {}, {
+    cascade, level: () => falls.y,
+    jetDrift(x,z,out) { out.x=0; out.z=.9; out.spin=3; return true },
+  })
+  const film = surface.material.vertexShader
+  assert.match(film, /if\(shape.w<0\.\)\{\s*gl_Position=vec4\(2\.,2\.,2\.,1\.\);/)
+  assert.doesNotMatch(surface.material.fragmentShader, /pool\?\.16\+/)
+  function distances() {
+    const size=surface.geometry.attributes.parcel.getW(0)
+    const caps=suds.geometry.attributes.parcel
+    assert.equal(surface.geometry.instanceCount,1)
+    assert(surface.geometry.attributes.shape.getW(0)<0,'the pool parent is metadata only')
+    assert.equal(suds.geometry.instanceCount,7)
+    const separation = (a,b) => Math.hypot(caps.getX(a)-caps.getX(b),caps.getZ(a)-caps.getZ(b))/size
+    return [separation(0,1),separation(0,2)]
+  }
+  let before, after
+  for (let i=1; i<=23; i++) {
+    cascade.tick=i; step(i/rate,pool,true)
+    if (i===7) before=distances()
+    if (i===23) after=distances()
+  }
+  // One pair converges while another separates, even relative to the
+  // changing parent radius. Rigid rotation cannot do either.
+  assert(after[0] < before[0]-.08)
+  assert(after[1] > before[1]+.08)
 })
