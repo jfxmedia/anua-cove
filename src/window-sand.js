@@ -1,4 +1,5 @@
 import { clamp, smooth } from './coast.js'
+import { sandCover } from './sand-water.js'
 
 // Outside the coastal survey the moving water grid owns the wet sand too.
 // Keep the state in metres and seconds. Byte feedback would round away
@@ -94,8 +95,7 @@ export class WindowSand {
       const receded = high[i] - 0.015 * rate * dt
       high[i] = contact ? Math.max(waterline[i], receded) : Math.max(-0.34, receded)
       foam[i] = Math.max(contact * pool.surfaceAir(i), foam[i] * collapse)
-      const drainage = (0.002 + 0.006 * pores) / 0.005
-      const cover = film[i] / (film[i] + (1 - film[i]) * drainage * drainage)
+      const cover = sandCover(pool, i, film[i])
       const j = 4 * i
       bytes[j] = Math.round(255 * wet[i] * (1 - 0.38 * pores * (1 - cover)))
       bytes[j + 1] = Math.round(255 * cover)

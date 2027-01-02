@@ -5,7 +5,7 @@ import { cascadeFoam } from '../src/cascade-foam.js'
 import { land } from '../src/coast.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
-import { plumeWidth, plungeVolume, pocketCapacity } from '../src/plunge-air.js'
+import { plumeWidth, plungeAir, plungeVolume, pocketCapacity } from '../src/plunge-air.js'
 
 function setup() {
   const image = { width: 384, height: creekRows, data: new Uint8Array(384 * creekRows * 4) }
@@ -98,6 +98,66 @@ test('grazing, interrupted and returning water cannot start a plunge', () => {
     assert.equal(foam.stats.entrained, 0)
     assert.equal(strip(), undefined)
   }
+})
+
+test('a second falling jet can turn a rising pocket back down until it moves away', () => {
+  const { creek } = setup()
+  const pockets = plungeAir(creek)
+  const pulse = [{ ...jet, vx: 0, vy: -1.6, vz: 0 }]
+  // Follow the original cohort only. The second strike delivers momentum
+  // to the real pool grid, without adding any new pockets to this sample.
+  function track(offset, volume, current = creek.jetDrift) {
+    creek.reset()
+    pockets.reset()
+    creek.cascade.advance = (tick, level, strike) => {
+      if (tick >= 38 && tick < 48)
+        strike(landing, falls.z + offset, .0034, .4, .6, 0, 0, volume)
+    }
+    let radius, nearest = Infinity, surfaced = false
+    const depths = [], stats = {}
+    const caps = { add(x, y, z, r) { if (r === radius) surfaced = true } }
+    for (let i = 0; i < 180; i++) {
+      creek.advance(i / 60, pool)
+      pockets.advance(i, i ? [] : pulse, .32, current, [])
+      pockets.publish({ add(x, y, z, r) {
+        const distance = (x - landing) ** 2 + (z - falls.z) ** 2
+        if (i === 36 && distance < nearest) {
+          nearest = distance
+          radius = r
+        }
+        if (r === radius) depths[i] = creek.level(x, z, falls.y) - y
+      } }, caps, stats)
+    }
+    assert(surfaced)
+    assert.equal(stats.surfaced + stats.entrained, 0)
+    return depths
+  }
+  const core = track(0, .001)
+  const wave = track(0, 0)
+  const aside = track(.7, .001)
+  const horizontal = track(0, .001, (x, z, out) => creek.jetDrift(x, z, out))
+  assert(core[37] < core[36] && core[47] > core[37] + .02 && core[61] < core[47])
+  assert(wave[47] < wave[37] && aside[47] < aside[37])
+  assert(Math.abs(horizontal[47] - wave[47]) < 1e-9)
+  assert.deepEqual(track(0, .001), core)
+})
+
+test('leaving the pool clears the downward carrier before re-entry', () => {
+  const { creek } = setup()
+  creek.cascade.advance = (tick, level, strike) => {
+    if (!tick) strike(landing, falls.z, .0034, .4, .6, 0, 0, .001)
+  }
+  const drift = {}
+  function sample() {
+    assert(creek.jetDrift(landing, falls.z, drift, true))
+    return drift.downFlux
+  }
+  creek.advance(0, pool)
+  assert(sample() > 0)
+  creek.advance(1 / 60, { x: pool.x - 20, z: pool.z })
+  assert.equal(sample(), 0)
+  creek.advance(2, pool)
+  assert.equal(sample(), 0)
 })
 
 test('clearing and replaying the column preserves the current map and atlas boundaries', () => {

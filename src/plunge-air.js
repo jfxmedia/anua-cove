@@ -179,10 +179,22 @@ export function plungeAir(creek) {
     const wet = creek.poolCell(p.x, p.z)
     if (!wet) return false
     let vx = wet.vx * fraction, vz = wet.vz * fraction
-    if (current && current(p.x, p.z, drift)) {
+    let down = p.down, updraft = 0
+    // A horizontal-only current must not inherit the previous sample.
+    drift.downFlux = 0
+    drift.updraft = wet.updraft ?? 0
+    if (current && current(p.x, p.z, drift, !p.age)) {
       const scale = 1 / sqrt(1 + 3 * (drift.x ** 2 + drift.z ** 2))
       vx += drift.x * scale
       vz += drift.z * scale
+      if (!p.age) {
+        // A fresh jet crossing a rising pocket can sweep it under again.
+        // Mixing slows the carrier as it spreads with depth. Its velocity
+        // replaces a slower dive, never adding the first impact twice.
+        const carrier = min(1.6, .64 * sqrt(drift.downFlux)) / (1 + 3 * p.depth)
+        down = max(down, carrier)
+        updraft = drift.updraft
+      }
     }
     // At the turn, the sinking core pushes neighbouring parcels
     // sideways. The upward pressure gradient carries the dispersed
@@ -198,8 +210,8 @@ export function plungeAir(creek) {
     if (!p.age) {
       // The rising column picks up pockets only after they turn out
       // of the jet. Buoyant slip continues after the surge dissipates.
-      const rise = lift * (.095 + .52 * wet.updraft)
-      p.depth = max(0, p.depth + (p.down - p.slip - rise) * dt)
+      const rise = lift * (.095 + .52 * updraft)
+      p.depth = max(0, p.depth + (down - p.slip - rise) * dt)
       p.down *= p.drag
       p.air *= 1 - .008 * lift
     }

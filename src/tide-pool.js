@@ -14,6 +14,7 @@ import { faceScale, pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
 import { WindowSand } from './window-sand.js'
 import { SandVents } from './sand-vents.js'
+import { conductivity, SandWater } from './sand-water.js'
 
 import {
   driveSea,
@@ -75,6 +76,7 @@ export class TidePool {
       this.drift = new FoamDrift(n)
       this.roller = new SurfaceRoller(n)
       this.sandVents = new SandVents()
+      this.ground = new SandWater(n)
       this.contacts = new Int32Array(2 * n)
       this.mean = new Float32Array(n)
       this.rise = new Float32Array(n)
@@ -112,6 +114,7 @@ export class TidePool {
     }
     this.survey()
     this.stats = { steps: 0, exchange: 0, skipped: 0, addedFoam: 0, impacts: 0, infiltrated: 0 }
+    if (this.porous) Object.assign(this.stats, { exfiltrated: 0, percolated: 0, groundExchange: 0 })
     this.reset()
   }
   // Each new strip is surveyed once. Overlapping cells retain the terrain,
@@ -208,11 +211,12 @@ export class TidePool {
     let count = 0
     for (let i = 0; i < n; i++) {
       if (this.solid[i] || this.base[i] <= 0 || !this.weight[i]) continue
-      const rate = 0.002 + 0.006 * this.permeability[i]
+      const rate = conductivity(this.permeability[i])
       cells[count++] = i
       limits[i] = this.dt * rate * smooth(0, 0.07, this.base[i]) * this.weight[i]
     }
     this.drainCount = count
+    this.ground.index(this)
     this.sandVents.index(this)
   }
   move(left, south, time, keepRecent = false) {
@@ -250,6 +254,7 @@ export class TidePool {
       this.roller.ridge,
       this.roller.u,
       this.roller.v,
+      this.ground.water,
       this.waterline,
       this.mean,
       this.crest,
@@ -262,6 +267,7 @@ export class TidePool {
     const offset = az * w + ax
     fields.push(this.bank.credit, this.trails.peeling, ...this.sandHistory.fields)
     const balance = this.stats.exchange - model.volume()
+    const stored = this.ground.volume(dx)
     const survey = [model.bed, this.base, this.solid, this.permeability, this.inlets, this.drift.peaks]
     for (const field of [...fields, ...survey])
       field.copyWithin(max(0, -offset), max(0, offset))
@@ -280,6 +286,7 @@ export class TidePool {
     contacts.length = end
     // Count the net volume entering and leaving the moving window once.
     this.stats.exchange = balance + model.volume()
+    this.stats.groundExchange += this.ground.volume(dx) - stored
     const live = this.trails.live
     const inside = (p) => p.x >= 1 && p.z >= 1 && p.x < w - 2 && p.z < h - 2
     let kept = 0
@@ -312,6 +319,7 @@ export class TidePool {
       this.drift.reset()
       this.roller.reset()
       this.sandVents.reset()
+      this.ground.reset()
       this.mean.fill(0)
       this.rise.fill(0)
       this.crest.fill(0)
@@ -753,18 +761,7 @@ export class TidePool {
   }
   // Removing water at its local velocity leaves the remainder's velocity unchanged.
   infiltrate() {
-    const { depth } = this.model
-    const { drainCells, drainLimits, drainCount } = this
-    let infiltrated = 0
-    for (let j = 0; j < drainCount; j++) {
-      const k = drainCells[j]
-      const d = depth[k]
-      if (d <= 0) continue
-      const seep = min(d, drainLimits[k])
-      depth[k] -= seep
-      infiltrated += seep
-    }
-    this.stats.infiltrated += infiltrated * this.dx * this.dx
+    this.ground.exchange(this)
     if (this.trails.enabled) this.sandVents.advance(this)
   }
   advance(t, catchUp = 0.2) {
@@ -783,6 +780,7 @@ export class TidePool {
     if (t - this.time > catchUp + 0.005) {
       const skipped = t - this.time - catchUp
       this.stats.skipped += skipped
+      this.ground?.drain(this, skipped)
       if (this.trails.enabled) this.trails.skip(skipped)
       this.time = t - catchUp
       this.bank.reset()
