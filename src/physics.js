@@ -148,6 +148,7 @@ export class Walker {
       hangSlide: null,
       kickStem: null,
       autoGrip: null,
+      crossProbe: null,
       blockedRock: null,
       support: null,
       departed: null,

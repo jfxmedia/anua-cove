@@ -124,19 +124,24 @@ export function crossing(p, forward, side, blocked) {
   const dx = -sin(aim), dz = -cos(aim)
   const base = standingHeight(p)
   if (blocked) {
-    for (const turn of [0, 0.18, -0.18, 0.34, -0.34]) {
+    for (const turn of [0, 0.18, -0.18, 0.34, -0.34, 0.41, -0.41]) {
       const r = plan(p, blocked, aim + turn, base, true)
       if (r) return r
     }
     return
   }
-  if (p.vx * dx + p.vz * dz < 0.55) return
+  if (p.vx * dx + p.vz * dz < 0.55 || p.autoGrip?.rejected) return
+  // A rejected lip can stay under the probe across many substeps.
+  // Only rescan after the probe has moved by most of one sample.
+  const last = p.crossProbe
+  if (last && cos(last.aim - aim) > 0.999 && hypot(p.x - last.x, p.z - last.z) < 0.04) return
   // Only open a search when the next stride first meets a lip.
   const x = p.x + dx * 0.82, z = p.z + dz * 0.82
   for (const o of nearby(p.colliders, x, z)) {
     if (o.stem || o.cascade || o === p.support || o.travel || o.bottom > base + WAIST_HEIGHT ||
         o.top < base + 0.09 || o.top > base + WAIST_HEIGHT + 0.1 ||
         top(o, x, z) <= base + 0.08 || top(o, x - dx * 0.05, z - dz * 0.05) > base + 0.08) continue
+    p.crossProbe = { aim, x: p.x, z: p.z }
     const r = plan(p, o, aim, base, false)
     if (r) return r
   }
