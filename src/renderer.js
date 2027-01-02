@@ -237,7 +237,7 @@ export function createView(
   const base = new T.WebGLRenderTarget(1, 1)
   base.samples = initialSampling ? 0 : samples
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
-  const caustics = causticProjector(u)
+  const caustics = causticProjector(u, camera)
   const reflection = new T.WebGLRenderTarget(1, 1, {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,

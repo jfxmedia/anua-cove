@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { causticProjector, rayReach, receiverView } from '../src/caustics.js'
+import { causticProjector, rayReach, receiverView, shaftFootprint } from '../src/caustics.js'
 import { rayGrid, rayTiles } from '../src/ray-grid.js'
-import { tileIndex } from '../src/visibility.js'
+import { tileIndex, viewVolume } from '../src/visibility.js'
 import { seaColumn } from '../src/water.js'
 import { mipLevelCount } from '../gpu/textures.js'
 import { compile } from '../tools/gpu-shaders.mjs'
@@ -124,6 +124,75 @@ test('projector culling keeps grazing rays without admitting the corners of a sq
   assert(!view.intersects(tile, 50))
   view.set(null)
   assert(!view.intersects(tile, 1))
+})
+
+test('submerged light bounds retain refracted samples outside the bed frustum through turns', () => {
+  const view = receiverView(), focus = new T.Vector3(), box = new T.Box3()
+  let outside = 0
+  for (const aspect of [.55, 1.78]) {
+    const camera = new T.PerspectiveCamera(aspect < 1 ? 90 : 64, aspect, .035, 1200)
+    for (const y of [-.01, -2.25, -6]) for (const pitch of [-1.4, -.17, .82]) {
+      camera.position.set(-2, y, -18)
+      camera.rotation.set(pitch, y * 2, 0, 'YXZ')
+      camera.updateMatrixWorld()
+      const eye = viewVolume(camera)
+      for (const sun of [new T.Vector3(0,1,0), new T.Vector3(1,.01,0).normalize(),
+        new T.Vector3(-.5,.4,-.7).normalize()]) {
+        view.set(shaftFootprint(new T.Frustum(), eye, y, sun))
+        // Reconstruct the shader ray and refract the incident light
+        // independently of the CPU support function.
+        const beam = sun.clone().multiplyScalar(-1 / 1.333)
+        beam.y = -Math.sqrt(1 - (1 - sun.y ** 2) / 1.333 ** 2)
+        for (const x of [-1, -.5, 0, .5, 1]) for (const v of [-1, 0, 1]) {
+          const ray = new T.Vector3(x, v, 1).unproject(camera).sub(camera.position).normalize()
+          for (const travel of [0, .01, .5, 2, 6, 10, 13]) {
+            focus.copy(camera.position).addScaledVector(ray, travel)
+            const d = Math.max(0, 2.25 + focus.y) / -beam.y
+            focus.x += beam.x * d
+            focus.z += beam.z * d
+            if (travel > .1 && !eye.containsPoint(focus)) outside++
+            box.set(focus, focus)
+            assert(view.intersects(box, 0))
+          }
+        }
+      }
+    }
+  }
+  assert(outside > 100)
+})
+
+test('offshore dives trim the projector, keeping mirror and inland coverage on re-entry', () => {
+  const camera = new T.PerspectiveCamera(78, .67, .035, 1200)
+  const u = {
+    causticQuality: { value: 2 }, causticCenter: { value: new T.Vector2() },
+    causticMap: { value: null }, sun: { value: new T.Vector3(0,1,0) },
+    eyeDepth: { value: .62 }, t: { value: 0 },
+  }
+  const projector = causticProjector(u, camera)
+  let count
+  const renderer = { isAnuaGPU: true, setRenderTarget() {},
+    render(scene) { count = scene.children[0].geometry.drawRange.count } }
+  function draw(z, full = false, reflected = false) {
+    camera.position.set(-2, -.62, z)
+    camera.rotation.set(-.17, 0, 0)
+    camera.updateMatrixWorld()
+    const view = { eye: viewVolume(camera) }
+    if (reflected) {
+      const mirror = camera.clone()
+      mirror.rotation.y = Math.PI
+      mirror.updateMatrixWorld()
+      view.mirror = viewVolume(mirror)
+    }
+    projector.render(renderer, full ? null : view, camera.position, 96)
+    return count
+  }
+  try {
+    const all = draw(-18, true), trimmed = draw(-18)
+    assert(trimmed > 0 && trimmed < all)
+    assert(draw(-18, false, true) > trimmed)
+    for (const z of [0, 22]) assert.equal(draw(z), draw(z, true))
+    assert.equal(draw(-18), trimmed)
+  } finally { projector.dispose() }
 })
 
 test('the projector keeps each original oriented triangle and its surveyed slope at block boundaries', () => {

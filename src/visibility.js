@@ -6,7 +6,7 @@ import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
 import { stoneCore, vegetationOcclusion } from './occlusion.js'
 import { changedItems } from './dynamic-attributes.js'
-import { facingEnvelope, behindEnvelope, firstRetained, afterLastRetained } from './terrain-facing.js'
+import { facingEnvelope, behindEnvelope } from './terrain-facing.js'
 const matrix = new T.Matrix4()
 
 // A moving shadow, reflection and eye pass can each visit thousands of
@@ -414,8 +414,17 @@ function crossingPlanes({ min, max }, planes) {
   return mask
 }
 
-function markCell(cell, planes, mask, selected, reflected, back, removed) {
+function markCell(cell, planes, mask, selected, reflected) {
   const { ids, bounds } = cell
+  // An interior cell needs no per-tile bounds reads. The mirror still
+  // clips individual tiles when the cell crosses its waterline cutoff.
+  if (!mask && (!reflected || cell.box.min.y >= -0.046)) {
+    for (let j = 0; j < ids.length; j++) {
+      const i = ids[j]
+      selected[i >>> 5] |= 1 << (i & 31)
+    }
+    return
+  }
   for (let j = 0; j < ids.length; j++) {
     const k = j * 6
     if (reflected && bounds[k + 4] < -0.046) continue
@@ -430,7 +439,6 @@ function markCell(cell, planes, mask, selected, reflected, back, removed) {
     if (!remaining) {
       const i = ids[j]
       selected[i >>> 5] |= 1 << (i & 31)
-      if (back && back(i)) removed[i >>> 5] |= 1 << (i & 31)
     }
   }
 }
@@ -441,7 +449,6 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
   const starts = new Uint32Array(tiles.length + 1)
   // One trailing zero bit closes the last run, even for a multiple of 32.
   const selected = new Uint32Array((tiles.length >>> 5) + 1)
-  const removed = tiles.some(tile => tile.box.facing) ? new Uint32Array(selected.length) : null
   for (let i = 0; i < tiles.length; i++) {
     const { box, start } = tiles[i]
     starts[i] = start
@@ -481,9 +488,8 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
     }
     const simple = !extra && plainFrustum(frustum)
     const nested = layer === 0 && !extra && frustum?.containsTiles
-    const back = removed && layer === 0 && !extra && frustum?.backFacing ? i => frustum.backFacing(tiles[i].box) : null
+    const back = layer === 0 && !extra && frustum?.backFacing
     selected.fill(0)
-    if (back) removed.fill(0)
     for (const cell of blocks) {
       const { box, ids } = cell
       if (!visible(box, frustum, layer, extra)) continue
@@ -491,14 +497,13 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
       // child clears the transition. Otherwise keep the exact tile test.
       const planes = simple ? frustum.planes : !extra && frustum?.tilePlanes?.(box)
       if (planes) {
-        markCell(cell, planes, crossingPlanes(box, planes), selected, layer === 2, back, removed)
+        markCell(cell, planes, crossingPlanes(box, planes), selected, layer === 2)
       } else {
         const full = nested && frustum.containsTiles(box)
         for (let j = 0; j < ids.length; j++) {
           const i = ids[j]
           if (full || visible(tiles[i].box, frustum, layer, extra)) {
             selected[i >>> 5] |= 1 << (i & 31)
-            if (back && back(i)) removed[i >>> 5] |= 1 << (i & 31)
           }
         }
       }
@@ -514,8 +519,13 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
         const tile = w * 32 + 31 - Math.clz32(changes & -changes)
         if (start < 0) start = tile
         else {
-          const lo = back ? firstRetained(removed, start, tile) : start
-          const hi = back ? afterLastRetained(removed, lo, tile) : tile
+          // Trim only the ends of an existing draw. Once a face can be
+          // visible, testing farther into the run cannot shorten that end.
+          let lo = start, hi = tile
+          if (back) {
+            while (lo < hi && back(tiles[lo].box)) lo++
+            while (hi > lo + 1 && back(tiles[hi - 1].box)) hi--
+          }
           if (lo < hi) {
             const at = starts[lo], end = starts[hi]
             offsets[runs] = at * src.BYTES_PER_ELEMENT

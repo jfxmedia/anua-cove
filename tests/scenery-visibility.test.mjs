@@ -592,3 +592,32 @@ test('a rigid chip crossing the range limit still refines only against the camer
   assert.equal(mesh._multiDrawCounts[1], 6 * band)
   vis.dispose()
 })
+
+test('interior mirror cells keep the waterline cutoff across adjacent selection words', () => {
+  const points = [], expected = []
+  for (let i = 0; i < 96; i++) {
+    const x = i + .1
+    // Entirely above water, entirely submerged, and mixed cells.
+    const y = i < 30 || i === 32 || i === 63 || i >= 72 ? .08 : -.08
+    points.push(x,y,0, x,y,.2, x+.2,y,0)
+    if (y >= -.046) expected.push(i)
+  }
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(points, 3))
+  g.setIndex(Array.from({ length: points.length / 3 }, (_, i) => i))
+  const mesh = new T.Mesh(g, new T.ShaderMaterial({ defines: { HEADLAND: 1 } }))
+  const tiles = tileIndex(g, 1, undefined, mesh, Infinity, null, true)
+  const camera = new T.OrthographicCamera(-60, 60, 10, -10, .1, 100)
+  camera.position.set(48, 0, 10)
+  camera.updateMatrixWorld()
+  const view = viewVolume(camera)
+  for (const layer of [2, 0, 2]) {
+    tiles.select(view, layer)
+    const ids = []
+    for (let i = 0; i < mesh._multiDrawCount; i++) {
+      const start = mesh._multiDrawStarts[i] / g.index.array.BYTES_PER_ELEMENT
+      for (let j = start; j < start + mesh._multiDrawCounts[i]; j += 3) ids.push(g.index.getX(j) / 3)
+    }
+    assert.deepEqual(ids, layer === 2 ? expected : Array.from({ length: 96 }, (_, i) => i))
+  }
+})
