@@ -921,6 +921,18 @@ async function verifyIsland() {
     falls.attached, 'attached and', falls.submerged, 'submerged foam samples')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
+  // Freeze the creek and move just in front of the upper left moss lip.
+  const shoots = await page.evaluate(async () => {
+    const { player, view, renderer } = anua
+    await view.moss.ready
+    const lens = { x: 14.37, y: 1.87, z: 21.31, yaw: -Math.PI / 2, pitch: 0 }
+    view.render(player, 13.2, 12, null, null, lens)
+    await renderer.settle()
+    return [view.moss.stems, view.moss.leaves].map(mesh => mesh.visible ? mesh.geometry.instanceCount : 0)
+  })
+  assert(shoots[0] >= shoots[1] && shoots[1] > 0, JSON.stringify(shoots))
+  assert.deepEqual(errors, [])
+  console.log('Spring moss stem and leaf batches passed', ...shoots)
   // Use the real throw and both live receivers. Advance the fixed creek
   // clock without forcing a full software draw on every physics tick.
   const diverted = await page.evaluate(async ([x, z, yaw, pitch]) => {

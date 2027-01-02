@@ -113,6 +113,26 @@ export function traveler(world, env, loaded, u) {
   const climbPose = climber(joints, legs)
   const swimPose = swimmer(actor, joints, legs, root, loaded.strokes)
   const { Spine, Neck, Locks } = joints
+  // The camera can jump between samples. Let the neck acquire a new
+  // sightline before the rib cage catches up. Integrate the critically
+  // damped response analytically; never feed it back to aim or controls.
+  const track = (rate) => {
+    let angle = 0, velocity = 0
+    return (target, dt, reset) => {
+      if (reset) {
+        velocity = 0
+        angle = target
+      } else if (dt > 0) {
+        const offset = angle - target
+        const drift = velocity + rate * offset
+        const decay = Math.exp(-rate * dt)
+        angle = target + (offset + dt * drift) * decay
+        velocity = (velocity - rate * dt * drift) * decay
+      }
+      return angle
+    }
+  }
+  const scan = track(32), glance = track(32), followLook = track(17)
   let lastHeading = 0,
     lastTime = -Infinity,
     hipHeight = 0,
@@ -256,16 +276,22 @@ export function traveler(world, env, loaded, u) {
     const swayIdle = 0.032 * weight + .004 * rest * sin(time * 1.4)
     const breath = sin(time * 1.87 + 0.23 * sin(time * 0.61))
     const toss = p.throwTime
-    const cock = smooth(0, 0.078, toss) * (1 - smooth(0.078, 0.212, toss))
-    const release = smooth(0.081, 0.223, toss) * (1 - smooth(0.225, 0.64, toss))
+    // Take ownership once, not twice. Dropping the windup weight before
+    // release used to pull the running arm back into the middle of a throw.
+    const throwing = smooth(0, 0.104, toss) * (1 - smooth(0.242, 0.64, toss))
+    const cock = smooth(0, 0.102, toss) * (1 - smooth(0.067, 0.216, toss))
+    const release = smooth(0.089, 0.232, toss) * (1 - smooth(0.232, 0.64, toss))
     // When the camera orbits to the front, ease back to looking ahead.
     // Crossing the +/- pi seam must not snap the neck to the other side.
     const gaze = atan2(sin(p.yaw - heading), cos(p.yaw - heading))
-    const view = clamp(gaze, -1.34, 1.34) * (1 - smooth(1.55, 2.93, Math.abs(gaze)))
-    const pitch = clamp(p.pitch, -0.95, 0.95)
+    const sight = clamp(gaze, -1.34, 1.34) * (1 - smooth(1.55, 2.93, Math.abs(gaze)))
+    const resetLook = dt < 0 || dt >= 0.19 || distance > 0.76
+    const view = scan(sight, dt, resetLook)
+    const ribs = followLook(sight, dt, resetLook)
+    const pitch = glance(clamp(p.pitch, -0.95, 0.95), dt, resetLook)
     const bank = turn * min(1, pace * 0.39) * landWeight * (1 - .55 * reach)
     const cycle = p.gaitDistance / 1.5
-    const natural = gait * (1 - .72 * wade) * (1 - max(cock, release))
+    const natural = gait * (1 - .72 * wade) * (1 - throwing)
     const pelvisYaw = capture('pelvis', cycle, p.running)
     const chestYaw = capture('torso', cycle, p.running)
     const settle = smooth(.09,.2,p.landedAgo) * (1-smooth(.2,.39,p.landedAgo)) * landWeight
@@ -319,12 +345,12 @@ export function traveler(world, env, loaded, u) {
     )
     Spine.rotation.set(
       -0.42 * lean + 0.012 * breath,
-      (-0.89 * twist + 0.097 * view) * freeLook + 0.47 * pivot.chest,
+      (-0.89 * twist + 0.097 * ribs) * freeLook + 0.47 * pivot.chest,
       0.084 * sway + 0.020 * bank + 0.041 * weight,
     )
     Chest.rotation.set(
       -0.3 * lean + 0.017 * breath,
-      (-twist + 0.062 * view) * freeLook + 0.53 * pivot.chest,
+      (-twist + 0.062 * ribs) * freeLook + 0.53 * pivot.chest,
       0.014 * sway + 0.016 * bank - 0.09 * p.lead * push,
     )
     Neck.rotation.set(
@@ -418,7 +444,7 @@ export function traveler(world, env, loaded, u) {
       // In recovery let the ankle follow the hip. A foot that has
       // already lifted should never pull the head down over a slope.
       const limit = ankle.y - delta.y + available
-      if (!p.airborne && leg.lift > 0) {
+      if (leg.lift > 0) {
         const release = 0.23 + 0.24 * climbLoad * (1 - leg.progress)
         ankle.y += max(0, pelvis + 0.009 - limit) * smooth(0, release, leg.lift)
       }
@@ -468,7 +494,7 @@ export function traveler(world, env, loaded, u) {
       )
       // Calibrate against this rig's bent rest arms. Work relative to the
       // trunk so the forward hand can sweep inward as the elbow draws back.
-      const free = 1 - reachArm * max(cock, release)
+      const free = 1 - reachArm * throwing
       if (gait * free > 0) {
         const axis = axes[i]
         const armPhase = sign * cos(phi + 0.14 - 0.36 * p.running)

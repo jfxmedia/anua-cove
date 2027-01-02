@@ -43,6 +43,31 @@ function volume(image, grid) {
 export function bounceTime(hour) {
   return (wrapHour(hour - bounceLayout.start) % 12) / bounceLayout.step
 }
+// The opaque PNG stores RGB energy and XYZ direction in adjacent half-rows.
+// Reuse the decoded RGBA buffer: put X in energy's free alpha and put both
+// keys' YZ in the other half. Forward order leaves the next key untouched.
+// The GPU can now filter both axes in three total reads including energy.
+export function packBounce(pixels) {
+  const { nx, ny, nz, keys } = bounceLayout
+  const half = 4 * nx
+  const stride = 2 * half * ny * nz
+  if (pixels.length !== keys * stride) throw Error('Unexpected bounce atlas size')
+  for (let k = 0; k < keys; k++) {
+    const step = k + 1 < keys ? stride : 0
+    for (let row = k * stride; row < (k + 1) * stride; row += 2 * half) {
+      for (let i = row + half; i < row + 2 * half; i += 4) {
+        const nextY = pixels[i + step + 1]
+        const nextZ = pixels[i + step + 2]
+        pixels[i - half + 3] = pixels[i]
+        pixels[i] = pixels[i + 1]
+        pixels[i + 1] = pixels[i + 2]
+        pixels[i + 2] = nextY
+        pixels[i + 3] = nextZ
+      }
+    }
+  }
+  return pixels
+}
 async function loadBounce() {
   const file = 'gi-island.png'
   const image = await new T.ImageLoader().loadAsync(globalThis.anuaFiles?.[file] || './assets/' + file)
@@ -56,7 +81,7 @@ async function loadBounce() {
   ctx.drawImage(image, 0, 0)
   const pixels = ctx.getImageData(0, 0, c.width, c.height).data
   c.width = c.height = 1
-  const atlas = new T.Data3DTexture(new Uint8Array(pixels.buffer), 2 * nx, nz, ny * keys)
+  const atlas = new T.Data3DTexture(packBounce(new Uint8Array(pixels.buffer)), 2 * nx, nz, ny * keys)
   atlas.minFilter = atlas.magFilter = T.LinearFilter
   atlas.needsUpdate = true
   return atlas
@@ -140,15 +165,15 @@ void bouncedLight(vec3 at,float borderFade){
  const float stepZ=1./${bounceLayout.keys}.;
  uv.x*=.5;
  uv.z=(floor(bounceKey)+uv.z)*stepZ;
- vec3 nextUV=uv+vec3(0.,0.,stepZ);
- vec3 lo=texture(bounceMap,uv).rgb;
- vec3 hi=texture(bounceMap,nextUV).rgb;
- vec3 offset=vec3(.5,0.,0.);
- vec3 a=2.*texture(bounceMap,uv+offset).rgb-1.;
- vec3 b=2.*texture(bounceMap,nextUV+offset).rgb-1.;
+ vec4 first=texture(bounceMap,uv);
+ vec4 yz=texture(bounceMap,uv+vec3(.5,0.,0.));
  float f=fract(bounceKey);
- lo=lo*lo*(1.-f);
- hi=hi*hi*f;
+ vec4 second=first;
+ if(f>0.)second=texture(bounceMap,uv+vec3(0.,0.,stepZ));
+ vec3 a=2.*vec3(first.a,yz.xy)-1.;
+ vec3 b=2.*vec3(second.a,yz.zw)-1.;
+ vec3 lo=first.rgb*first.rgb*(1.-f);
+ vec3 hi=second.rgb*second.rgb*f;
  // Blend in linear energy. Near-dark probes must not steer the brighter key.
  const vec3 luma=vec3(.2126,.7152,.0722);
  float x=dot(lo,luma),y=dot(hi,luma);

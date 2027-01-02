@@ -16,6 +16,7 @@ const types = {
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
   '.png': 'image/png',
+  '.bin': 'application/octet-stream',
   '.svg': 'image/svg+xml',
 }
 const host = process.env.HOST || '127.0.0.1',

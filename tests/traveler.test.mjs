@@ -707,3 +707,75 @@ test('arm carry follows a moving target across frame rates and yields to contact
     assert(Math.abs(hand.rotation.x + 1) < 1e-6)
   }
 })
+
+test('taking off in mid-recovery does not let the free shoe drag the hips down', () => {
+  for (const hz of [20, 30, 60, 144]) {
+    for (const start of [0.6, 0.77, 0.825, 0.925, 1.08, 1.102, 1.23]) {
+      const { p, rig, pose, point } = fixture()
+      p.relocate([-8.25, 4, -Math.PI / 2, -0.1])
+      pose(0)
+      let previous = point('Hips').y
+      const launch = Math.ceil(start * hz)
+      for (let i = 1; i <= launch + hz * 0.12; i++) {
+        if (i === launch) assert(p.jump((i - 1) / hz))
+        p.move({ ...forward, fast: true }, 1 / hz, i / hz)
+        pose(i / hz)
+        const height = point('Hips').y
+        if (p.airborne) assert((height - previous) * hz > -1.9, 'false drop at ' + hz + ' Hz, ' + start)
+        previous = height
+      }
+      assert(p.airborne && p.vy > 0)
+      rig.dispose()
+    }
+  }
+})
+
+test('a sudden look leads with the head, settles, and never steers the walker', () => {
+  for (const hz of [30, 60, 144]) {
+    const { rig, p, bone, pose } = fixture()
+    pose(0)
+    const neck = bone('Neck').rotation.y, chest = bone('Chest').rotation.y
+    p.yaw = 1
+    pose(1 / hz)
+    const headLead = (bone('Neck').rotation.y - neck) / 0.21
+    const bodyLead = (bone('Chest').rotation.y - chest) / 0.062
+    assert(headLead > bodyLead && bodyLead > 0 && headLead < 0.4)
+    const before = bone('Head').quaternion.clone()
+    pose(1 / hz)
+    assert(before.angleTo(bone('Head').quaternion) < 1e-6)
+    for (let i = 2; i <= hz; i++) pose(i / hz)
+    assert(Math.abs(bone('Neck').rotation.y - neck - 0.21) < 1e-5)
+    assert(Math.abs(bone('Chest').rotation.y - chest - 0.062) < 1e-5)
+    assert.equal(p.heading, 0)
+    rig.dispose()
+  }
+})
+
+test('arms enter a grip, throw or swim without losing the outgoing sprint in a single frame', () => {
+  const hz = 144
+  for (const mode of ['grip', 'swim', 'throw']) {
+    const { rig, p, pose, point } = fixture()
+    p.relocate([-8.25, 4, -Math.PI / 2, -0.1])
+    pose(0)
+    for (let i = 1; i < 120; i++) {
+      p.move({ ...forward, fast: true }, 1 / hz, i / hz)
+      pose(i / hz)
+    }
+    const hands = ['HandR', 'HandL']
+    const read = name => rig.actor.worldToLocal(point(name))
+    const before = hands.map(read)
+    if (mode === 'swim') p.surface = (x, z) => land(x, z) + 1.45
+    if (mode === 'throw') p.drop()
+    p.move({ ...forward, fast: true }, 1 / hz, 120 / hz)
+    if (mode === 'grip') p.autoGrip = { hold: 0 }
+    if (mode === 'swim') assert(p.swimming)
+    pose(120 / hz)
+    for (const [i, name] of hands.entries()) {
+      const position = read(name)
+      assert(position.distanceTo(before[i]) * hz < 5, mode + ' ' + name)
+      pose(120 / hz)
+      assert(position.distanceTo(read(name)) < 1e-6)
+    }
+    rig.dispose()
+  }
+})

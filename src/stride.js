@@ -233,6 +233,7 @@ export function strides(world, legs) {
           depart.y -= reset ? ground : lastGround
           depart.kick = leg.kick
           depart.footRoll = leg.roll
+          depart.swing = reset ? 0 : leg.lift || 0
         }
         const dx = sign * 0.123,
           dz = landingZ(p, sign)
@@ -259,6 +260,10 @@ export function strides(world, legs) {
           ? 0.367 + 0.325 * coil + 0.109 * pull - 0.276 * run - 0.21 * recover
           : 0.29 + 0.54 * coil + 0.48 * run
         const carry = (1 - fly) * (1 - extend)
+        // A running jump can leave a shoe in mid-recovery. Its raw target
+        // was corrected for leg reach on the previous ground frame. Keep
+        // that freedom until the airborne knee takes over.
+        lift = depart.swing * carry
         kick = depart.kick * carry
         // Gravity acts on the hips immediately at a high drop. Keep the
         // heel above the departing ledge until it has passed the lip.
