@@ -10,7 +10,7 @@ const spacing = 0.05
 
 function top(o, x, z) {
   if (o.shape) return o.shape.height(x, z)
-  return onFootprint(o, x, z, 0) ? o.top : -Infinity
+  return onFootprint(o, x, z, 0) ? (o.crossingTop ?? o.top) : -Infinity
 }
 
 // A short crest can leave no room for a shoe even when it's below
