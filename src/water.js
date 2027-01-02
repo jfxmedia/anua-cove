@@ -583,7 +583,7 @@ void main(){
    vec2 across=vec2(-velocity.y,velocity.x);
    slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
  }
- float rippleFront=0.,poolChop=0.;
+ float rippleFront=0.,poolChop=0.,upwelling=0.;
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -624,11 +624,12 @@ void main(){
      vec2 fromJet=p-fallSpray[2].xz;
      float distance2=dot(fromJet,fromJet);
      float reach=fallSpray[2].w*(1.-smoothstep(.25,23.,distance2));
-     // Long trains travel beyond the short wake stencil. Spread
-     // their energy across the widening front and shoal at the bank.
+     // The same raised parcels drive the lens, the mirror and the
+     // rolling film. Suppress near-dry facets at the bank.
      float pressure=smoothstep(.001,.043,length(localGradient)+.7*length(rebound));
      float supply=sqrt(reach)*upstream*smoothstep(.018,.15,waterDepth);
-     poolChop=supply*(.56+.44*max(pressure,rippleFront))*inversesqrt(1.+.34*distance2);
+     poolChop=supply*(.78+.22*max(pressure,rippleFront))*inversesqrt(1.+.20*distance2);
+     upwelling=supply*smoothstep(.006,.058,crest-${falls.y})*pressure;
      vec2 delta=p-vec2(${landing.toFixed(5)},${falls.z}.);
      vec2 left=delta+vec2(.042,.179),right=delta-vec2(.058,.151);
      vec2 radius=max(vec2(.01),vec2(length(left),length(right)));
@@ -643,12 +644,17 @@ void main(){
      // Warp their fronts with advected facets and the solved pressure.
      vec2 waveNumber=vec2(23.,37.);
      vec2 omega=sqrt(9.81*waveNumber+.0000728*waveNumber*waveNumber*waveNumber);
-     vec2 path=radius+.034*textureFlow+.023*small+.025*a;
+     vec2 path=radius+.019*textureFlow+.011*small+.031*a+.042*localGradient;
      vec2 packet=waveNumber*path-omega*t;
      vec2 filterBand=1.-smoothstep(vec2(1.),vec2(3.3),waveNumber*sqrt(dot(dx,dx)+dot(dy,dy)));
-     vec2 train=vec2(.167,.128)*filterBand*cos(packet)/radius;
-     drape+=poolChop*(left*train.x+right*train.y+.31*windlet+.23*small+
-                      .24*sparkleSlope+.81*localGradient+.65*rebound);
+     // Longer folds stay coherent through each group of small ripples.
+     // Keep the group moving at the dispersive group speed and bend
+     // it with the current, so the fronts never read as nested rings.
+     vec2 group=cos(.42*waveNumber*path-.21*omega*t+3.1*b);
+     vec2 train=vec2(.229,.161)*filterBand*(.85+.38*group)*cos(packet)/radius;
+     drape+=poolChop*(left*train.x+right*train.y+.32*windlet+.19*small+
+                      .17*sparkleSlope+1.05*localGradient+.81*rebound);
+     drape+=upwelling*(.39*textureFlow+.24*windlet+.63*localGradient);
    }
    // Follow the moving corrugations into the throat. The cross-current
    // turns short ripples into lengthwise ribs as the bed falls away.
@@ -838,7 +844,7 @@ void main(){
  // refraction path through the local vertical column. The beach haze
  // must not paint that receiver sand-coloured. Recover its real world
  // position from the shared scene depth and check the existing creek
- // chart. No shifted scene samples: foreground silhouettes stay exact.
+ // chart. Keep this visibility decision at the original pixel.
  float creekOptics=upstream*smoothstep(17.5,18.5,p.y);
  if(creekOptics>0. && haze>.005){
    vec3 receiver=pos-view*(thickness*length(cameraPosition-pos)/here);
@@ -892,8 +898,8 @@ void main(){
  if(haze<1.){
    vec4 lens=vec4(0.);
    if(poolChop>.001 && eyeDepth<=0. && here<10.){
-     float strength=smoothstep(.0,.23,poolChop)*(1.-smoothstep(6.,10.,here));
-     lens=poolLens(view,underRay,thickness,waterDepth,baseDepth,strength);
+     float strength=smoothstep(.0,.13,poolChop)*(1.-smoothstep(6.,10.,here));
+     lens=poolLens(view,underRay,thickness,waterDepth,baseDepth,strength,gradient-depthSlope);
    }
    if(lens.a>0.)bottom=mix(poolBedLight(pixelCoord,baseDepth,bedSun,lens),bottom,haze);
    else bottom=mix(bedLight(pixelCoord,baseDepth,bedSun),bottom,haze);
@@ -992,6 +998,7 @@ void main(){
  // the submerged cloud from the gas still carried by the jet.
  float plunge=upstream*stream.a*sat(foamAmount);
  float cloud=upstream*poolAir.x*sat(foamAmount);
+ vec2 capRelief=vec2(0.);
  float submergedOpacity=0.;
  // Only the short-lived supply and wet film mark the entry. A dense
  // return far below the surface cannot renew this patch or damp a wave.
@@ -1037,9 +1044,14 @@ void main(){
    // Resolve the interstices between the independent geometric domes.
    float surfaceAir=smoothstep(.12,.74,pockets.r+.43*entry)*sat(foamAmount);
    if(surfaceAir>.001){
-     vec4 film=surfaceCells(p+.017*sparkle,vec4(0.),0.,0.,velocity,0.,sqrt(.5*span2),surfaceAir);
+     // Spread surfacing air across the raised shoulder. Keep one
+     // transported cap for both the transmitted and reflected light.
+     vec2 turn=-localGradient*(.03+.06*upwelling);
+     vec4 film=surfaceCells(p+.009*sparkle+turn,vec4(0.),0.,0.,velocity,0.,sqrt(.5*span2),surfaceAir);
+     film=viewedBubble(film,view,.78);
      float walls=bubbleWall(film);
      float opening=smoothstep(.16,.81,film.a);
+     capRelief=surfaceAir*vec2(walls-.37,opening*dot(domeSlope(film),view.xz));
      float crown=surfaceAir*(.10+.63*walls+.14*opening+.12*rippleFront);
      vec3 pearl=glow*vec3(1.08,1.,.92)*(.48+.72*fine+.62*walls+.25*rippleFront);
      water=mix(water,pearl,crown);
@@ -1105,7 +1117,7 @@ void main(){
    float basinSlope=1.-smoothstep(.14,.35,abs(pos.y-${falls.y}));
    vec2 swell=basinSlope*localGradient;
    vec2 facing=.79*view.xz+.67*mirrorShelter.yz;
-   float wave=dot(rebound+.34*swell,facing);
+   float wave=dot(rebound+(.34+.37*upwelling)*swell,facing);
    float crestLight=smoothstep(.008,.14,cap+.57*length(swell)+.17*poolChop);
    float rim=smoothstep(.001,.041,wave+.006*crestLight);
    float lee=smoothstep(.003,.045,-wave);
@@ -1700,9 +1712,9 @@ void main(){
    // A ripple alone cannot release bubbles. Light the shoulders where
    // the pressure has actually let the air lift the surface. A descending
    // jet can still be full of bubbles under a comparatively open throat.
-   float rise=smoothstep(.015,.30,poolAir.y);
+   float rise=smoothstep(.015,.30,poolAir.y+.24*upwelling);
    float boil=smoothstep(.023,.24,length(localGradient+rebound));
-   float fold=smoothstep(.29,.71,.56*f.r+.44*microFilm.r+.09*boil);
+   float fold=smoothstep(.31,.68,.46*f.r+.54*microFilm.r+.06*boil);
    float pack=smoothstep(.12,.84,plunge);
    float film=plunge*mix(.012+.18*fold,.05+.32*fold+rise*(.23+.18*boil),pack);
    // Dense pockets emerge in broken shoulders beside the jet. Use the
@@ -1715,11 +1727,19 @@ void main(){
    // the optional 3D suds. The advected atlas already has filtered caps.
    float capsHere=smoothstep(.31,.68,.64*microFilm.g+.36*bubbles);
    film+=(1.-film)*vented*(.16+.46*capsHere);
+   // Pull openings through the bubbly layer on the backs of the
+   // folds. The submerged haze is still visible through each gap.
+   float facetTurn=dot(n.xz,view.xz);
+   float clump=smoothstep(.19,.79,.61*fold+.39*capsHere+.34*facetTurn);
+   film*=1.-pack*(1.-clump)*(.23+.32*boil);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
    // Keep the troughs between the white, lifted lobes. The short
    // pressure fronts disturb the film only while a jet supplies air.
    wallLight.x+=.42*cloud*pack+entry*(.65+.67*fold+.37*rippleFront);
+   // Light the exposed crown while keeping the sheltered flank blue.
+   float relief=.63*capRelief.x+.46*capRelief.y+.47*facetTurn+.47*(clump-.5);
+   wallLight*=1.+pack*(.24*upwelling+clamp(relief,-.52,.84));
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.

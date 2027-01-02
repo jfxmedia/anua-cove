@@ -739,7 +739,7 @@ export function cascadeFlow(seed = 413993) {
         if (a.stage === 2) {
           // Ballistic arcs store positive travel towards decreasing X.
           // Deliver world-space horizontal momentum just like a deflected jet.
-          impact(x, z, p.volume * vy, p.rough, a.air, -p.volume * a.vx, p.volume * a.vz)
+          impact(x, z, p.volume * vy, p.rough, a.air, -p.volume * a.vx, p.volume * a.vz, p.volume)
           p.end = contact
         }
         splash(p, a, i, (i - k) / rate + contact, x, y, z, vy, random)

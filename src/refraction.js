@@ -51,39 +51,65 @@ vec3 rawBedLight(ivec2 pixel){
 // The depth test is shared with the compute probe. Only the surface
 // fragment needs the camera transform and filtered scene samples.
 export const poolVisibilityGLSL = `
+// Snell bend in the horizontal plane per metre of water. Separate
+// the flat-water parallax from the varying part so that an oblique
+// view doesn't spend all the available travel on the static shift.
+vec2 poolShift(vec3 eye,vec3 ray,vec3 flatRay,float wet){
+ vec2 planar=flatRay.xz/(-flatRay.y);
+ vec2 steady=(eye.xz/eye.y+planar)*wet;
+ vec2 moving=(ray.xz/(-ray.y)-planar)*wet;
+ steady*=.07*inversesqrt(.07*.07+dot(steady,steady));
+ moving*=.17*inversesqrt(.17*.17+dot(moving,moving));
+ return steady+moving;
+}
 float poolVisibility(float gap,float bedZ,float travel,float lo,float hi,float mid){
  float error=max(abs(mid-bedZ),max(abs(hi-bedZ),abs(lo-bedZ)));
- float tolerance=min(.42*gap,.052+1.6*travel);
+ float tolerance=min(.42*gap,.053+.72*travel);
  return (1.-smoothstep(.37*tolerance,tolerance,error))*(1.-smoothstep(.03,.095,hi-lo));
 }
 `
 
 export const poolLensGLSL = poolVisibilityGLSL + `
-// For the plunge only, project the difference between the tilted and
-// flat Snell rays at the submerged receiver. Remove the static offset
-// so the undisturbed water still agrees with the collision survey.
-vec4 poolLens(vec3 eye,vec3 ray,float gap,float waterColumn,float bedZ,float strength){
+// Project the travel along the local bed, keeping the shifted scene
+// colour, shadow and eye distance together through the lighting pass.
+vec4 poolLens(vec3 eye,vec3 ray,float gap,float waterColumn,float bedZ,float strength,vec2 grade){
  float viewZ=max(.1,(mat3(viewMatrix)*eye).z);
  float wet=min(waterColumn,gap*eye.y/viewZ);
- if(wet<=.035 || eye.y<.10 || ray.y>=-.32)return vec4(0.);
+ if(wet<=.025 || eye.y<.08 || ray.y>=-.26)return vec4(0.);
  vec3 flatRay=refract(-eye,vec3(0.,1.,0.),1./1.333);
- vec2 bend=ray.xz/(-ray.y)-flatRay.xz/(-flatRay.y);
- vec2 move=bend*wet*strength*smoothstep(.035,.14,wet);
- move*=.082/sqrt(.082*.082+dot(move,move));
+ float fade=smoothstep(.025,.12,wet)*smoothstep(.08,.24,eye.y)*smoothstep(.26,.51,-ray.y);
+ vec2 move=poolShift(eye,ray,flatRay,wet)*strength*fade;
+ // Intersect the tilted bottom plane. Fade the correction on steep
+ // rock rather than letting a near-parallel ray escape the pool.
+ float slope=dot(grade,ray.xz);
+ float rise=dot(grade,move)*(-ray.y)/max(.36,slope-ray.y);
+ rise=clamp(rise,-.045,.045);
+ move+=ray.xz*(rise/ray.y);
  vec2 uv=gl_FragCoord.xy/size;
- vec3 shift=mat3(viewMatrix)*vec3(move.x,0.,move.y);
+ vec3 shift=mat3(viewMatrix)*vec3(move.x,rise,move.y);
+ if(shift.z>=.5*gap)return vec4(0.);
  vec2 focal=.5*vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
  vec2 offset=(focal*shift.xy+(uv-.5)*shift.z)/max(.01,bedZ-shift.z);
  vec2 st=uv+offset;
  if(any(lessThan(st,1./size)) || any(greaterThan(st,1.-1./size)))return vec4(0.);
- // Guard all four bilinear contributors and the middle of the path.
- // A steep rock or a leaf crossing the strip keeps the original pixel.
+ // Compare against the expected depth along the sloping path, not
+ // the depth at the original pixel. Check wide displacements twice
+ // more so a foreground leaf doesn't cut a slit through the gravel.
  vec4 d=textureGather(depth,st,0);
  float lo=eyeDistance(min(min(d.x,d.y),min(d.z,d.w)));
  float hi=eyeDistance(max(max(d.x,d.y),max(d.z,d.w)));
- float mid=eyeDistance(textureLod(depth,uv+.5*offset,0.).r);
- float valid=poolVisibility(gap,bedZ,length(move),lo,hi,mid);
- valid*=smoothstep(.10,.32,eye.y)*(1.-smoothstep(.64,1.52,wet));
+ float mid=eyeDistance(textureLod(depth,uv+.5*offset,0.).r)+.5*shift.z;
+ float valid=poolVisibility(gap,bedZ,length(move),lo+shift.z,hi+shift.z,mid);
+ vec2 edge=min(st,1.-st)*size;
+ valid*=smoothstep(1.,5.,min(edge.x,edge.y))*(1.-smoothstep(.32,.50,shift.z/gap));
+ float pixels2=dot(offset*size,offset*size);
+ if(valid>0. && pixels2>100.){
+   float a=eyeDistance(textureLod(depth,uv+.25*offset,0.).r)+.25*shift.z;
+   float b=eyeDistance(textureLod(depth,uv+.75*offset,0.).r)+.75*shift.z;
+   float error=max(abs(a-bedZ),abs(b-bedZ));
+   valid*=1.-smoothstep(100.,256.,pixels2)*smoothstep(.034,.093,error);
+ }
+ valid*=smoothstep(.005,.05,lo-bedZ+gap)*(1.-smoothstep(.64,1.52,wet));
  return vec4(st,.5*(lo+hi),valid);
 }
 vec3 poolBedLight(ivec2 pixel,float baseDepth,vec3 direct,vec4 lens){
