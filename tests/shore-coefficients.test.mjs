@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { Swash } from '../src/swash.js'
+import { land } from '../src/coast.js'
 import { coefficients } from '../src/surf.js'
 import { swellTest } from './swell-fixture.mjs'
 
@@ -22,9 +23,11 @@ swellTest('survey waves share storage without overwriting a neighbour or a movin
     }
   }
   let time = 18
-  for (const z of [20, 20.5, 21, 20]) {
+  // Walk along the seaward toe of the new divide, then reverse.
+  for (const x of [43.5, 44, 44.5, 43.5]) {
     time += 0.05
-    s.update(time, 12, { x: 42.54, z })
+    assert(Math.abs(land(x, -18)) < .02)
+    s.update(time, 12, { x, z: -18 })
     assert(s.windowActive && s.roaming.mouth.length)
     for (const c of s.roaming.mouth) {
       assert.notEqual(c.coeff.buffer, s.foam.buffer)

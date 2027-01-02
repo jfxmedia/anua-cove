@@ -145,13 +145,13 @@ test('the local solve tracks real water from the berm on opposing shores and sle
   const s = { w: 0, h: 0, cells: [], pages: 0, roaming, surfOrigin: new T.Vector2() }
   const window = shoreWindowMotion(s)
   for (const [x, z, px, pz] of [
-    [42.54, 20, 39.2, 20],
+    [44, -18, 44, -14.66],
     [-41.41, 20, -37, 20],
     [0, 64.83, 0, 60],
-    [56.17, 31.24, 60, 40],
+    [56.17, -12.06, 48, -6.5],
     [0, 64.83, 0, 54], // Still visible from eleven metres up the beach.
-    [30, -21.59, 30, -17],
-    [61, 10.66, 61, 10.66],
+    [30, -21.73, 30, -17],
+    [61, -6.63, 61, -6.63],
     [22, 81.77, 22, 81.77],
     [100, -7.52, 100, -7.52],
     [340, -79.76, 340, -79.76],
@@ -178,6 +178,7 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     { x: 0, z: 30 },
     pool, // The submerged bed crosses zero only within fresh water.
     { x: 0, z: 0 },
+    { x: 42.54, z: 20 }, // The former waterline now lies well inside the divide.
     { x: 60, z: 50 },
     { x: 458, z: 160 },
     { x: 900, z: -300 },
@@ -190,8 +191,8 @@ test('the local solve tracks real water from the berm on opposing shores and sle
 test('a thin ledge between sample centres displaces only its share of a moving cell', () => {
   const stone = new StoneProfile(24, true)
   const box = new T.BoxGeometry(0.035, 0.2, 0.25)
-  const x = 42.5625,
-    z = 20.0625
+  const x = 44.0625,
+    z = -17.9375
   stone.capture(box, new T.Matrix4().makeTranslation(x + 1 / 24, 0, z))
   assert.equal(stone.at(x, z), null)
   const peak = new Float32Array(1)
@@ -204,7 +205,7 @@ test('a thin ledge between sample centres displaces only its share of a moving c
 
 test('local refinement leaves a watertight boundary and reuses the mesh on camera turns', () => {
   for (const columns of [18, 78]) {
-    const grid = new T.PlaneGeometry(6, 6, columns, 18).rotateX(-Math.PI / 2).translate(42, 0, 20)
+    const grid = new T.PlaneGeometry(6, 6, columns, 18).rotateX(-Math.PI / 2).translate(44, 0, -18)
     const p = grid.attributes.position
     const bed = grid.attributes.normal
     for (let i = 0; i < p.count; i++) bed.setXYZ(i, 0, land(p.getX(i), p.getZ(i)), 0)
@@ -215,7 +216,7 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
       return box
     })
     const eye = { intersectsBox: () => true }
-    const origin = { x: 41.25, y: 16.25 }
+    const origin = { x: 43.25, y: -21.75 }
     const base = tiles.select(detail.select(eye, origin))
     assert(detail.mesh.visible)
     const fine = detail.mesh.geometry
@@ -244,7 +245,7 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
             az = points.getZ(a),
             bx = points.getX(b),
             bz = points.getZ(b)
-          if ((ax === bx && (ax === 39 || ax === 45)) || (az === bz && (az === 17 || az === 23)))
+          if ((ax === bx && (ax === 41 || ax === 47)) || (az === bz && (az === -21 || az === -15)))
             continue
           const key = [ax + ',' + az, bx + ',' + bz].sort().join('/')
           boundary.set(key, (boundary.get(key) || 0) + 1)
@@ -423,7 +424,7 @@ test('the same moving solve refines long ocean spans without seams or changing t
   }
   // Long east-west strips, long north-south strips and a 10 x 32 m cell.
   for (const [x, z] of [
-    [61, 10.5],
+    [61, -6.5],
     [22, 81.5],
     [600, -219.5],
   ]) {
@@ -557,7 +558,7 @@ test('hierarchical sea tile rejection keeps exact resident spans and refinements
     [-5.83, 2.27, -.888, -.292], [-3.8, 1.3, .31, -.81],
     [-4, 1, .3, -.8], [-11.83, -1.56, -1.093, -.745],
     [11.58, -.52, .16, -.82], [-2.3, -6, -.25, -1.02],
-    [0, -14, 0, .05], [-42, 17, 1.3, -.5], [42, 20, -1.4, -.3],
+    [0, -14, 0, .05], [-42, 17, 1.3, -.5], [44, -17.5, -.12, -.3],
     [0, 65, Math.PI, -.35], [600, -219.5, 1.1, -.4], [-5.83, 2.27, -.888, -.292],
   ]
   for (const [x, z, yaw, pitch] of poses) {

@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { course, stationAt } from './upper-course.js'
+import { course, stationAt, upperDischarge } from './upper-course.js'
+import { rapidHeaveGLSL, travelTimes, upperStageGLSL } from './upper-grade.js'
 import { creekGLSL } from './creek-water.js'
 import { land } from './coast.js'
 import { creekAt } from './jungle-creek.js'
@@ -29,6 +30,8 @@ const seamStep = (78 - 19) / (175 * 4)
 const start = course.find(p => p.x > joinX).s
 const rows = Math.ceil((end - start) / .078)
 const chunk = 160
+const spacing = (end - start + .64) / rows
+const travel = travelTimes(rows + 1, spacing, j => stationAt(start + spacing * j), upperDischarge)
 export function upperGrid(firstRow, lastRow) {
   const count = (lastRow - firstRow + 1) * columns
   const xyz = new Float32Array(count * 3)
@@ -38,7 +41,7 @@ export function upperGrid(firstRow, lastRow) {
   const indices = new Uint16Array((lastRow - firstRow) * (columns - 1) * 6)
   let k = 0, index = 0
   for (let j = firstRow; j <= lastRow; j++) {
-    const s = start + (end - start + .64) * j / rows
+    const s = start + spacing * j
     const p = stationAt(s)
     // Open on the original chart's exact last X column. Continue under
     // the source cap until the rounded bank completely closes the bed.
@@ -52,7 +55,10 @@ export function upperGrid(firstRow, lastRow) {
       xyz.set([x, c.level, z], 3 * k)
       flow.set([c.vx, c.vz, j ? c.lift : land(Math.fround(x), Math.fround(z)), c.depth], 4 * k)
       channel.set([c.tx * c.slope, c.tz * c.slope, c.swirl ?? 0, -c.bank], 4 * k)
-      profile.set([c.foam, c.air, s, (i + 3 - j % 3) % 3], 4 * k)
+      // Integer part stores the triangle corner. The hydraulic depth
+      // is bounded below 1 m and fits in the fraction, saving a buffer.
+      const corner = (i + 3 - j % 3) % 3
+      profile.set([c.foam, c.air, travel[j], corner + c.hydraulicDepth], 4 * k)
       if (i && j > firstRow) {
         indices.set([k - columns - 1, k - columns, k - 1, k - 1, k - columns, k], index)
         index += 6
@@ -73,6 +79,8 @@ export function upperGrid(firstRow, lastRow) {
 export const upperVertex = cornerGLSL + cloudVertex + rainFieldGLSL + climateGLSL + waterShelterGLSL + wakeSample + `
 uniform sampler2D poolMap;
 ${creekGLSL}
+${upperStageGLSL}
+${rapidHeaveGLSL}
 uniform float t;
 attribute vec4 stream,section,channel;
 varying vec3 pos;
@@ -82,17 +90,18 @@ void main(){
  pos=position;
  vec4 wave=rippleAt(pos.xz);
  vec4 wake=wakeMotion(pos.xz);
- float wet=smoothstep(.004,.067,stream.w);
- float supply=creekScale*smoothstep(.22,1.,creekScale);
+ float drop=upperDrop(pos.y,creekScale);
+ float column=max(0.,stream.w-drop);
+ float wet=smoothstep(.004,.067,column);
+ float speed=upperSpeed(fract(section.w),drop,creekScale);
+ float supply=speed*mix(.32,1.,smoothstep(.16,.86,creekScale));
  float breaking=section.y*supply;
- reach=vec4(channel.xy,channel.z*creekScale,channel.w);
- // The upstream bow retains a pressure head. Breaking water on the
- // shoulders heaves in shorter packets that run down the local slope.
- float phase=section.z*15.1+t*13.2;
- float packet=.68+.32*sin(3.61*t+section.z*.81+pos.x*.74);
- float heave=breaking*packet*(.009*sin(phase)+.006*sin(1.63*phase+pos.z*13.));
- // Pressure at the lee shoulder fluctuates more slowly than the crest.
- float pulse=.006*abs(reach.z)*sin(5.39*t+section.z*6.37+reach.z);
+ reach=vec4(channel.xy,channel.z*speed,channel.w);
+ // The crest follows the cross-section travel time. In the lee the
+ // pressure varies with the rotating wake instead of the incoming jet.
+ float advance=smoothstep(-.01,.15,-dot(stream.xy,channel.xy)/max(.0001,length(channel.xy)));
+ float heave=breaking*advance*rapidHeave(section.z,speed,t);
+ float pulse=.006*abs(reach.z)*sin(4.18*(section.z+t)+reach.z);
  float chop=wet*(heave+pulse);
  if(pos.x<17.101){
    // The first row shares the animated shelf height and wet mask.
@@ -101,8 +110,8 @@ void main(){
    float lift=wave.w*smoothstep(.001,.013,wave.z);
    pos.y=level*(1.-smoothstep(107.,230.,length(pos.xz-cameraPosition.xz)))+
          wave.z*smoothstep(.006,mix(.084,.031,lift),level-stream.z);
- }else pos.y+=stream.z*creekScale+wave.z*wet+chop;
- current=vec4(stream.xy*creekScale+wake.xy*wet,stream.w,section.z);
+ }else pos.y+=stream.z*creekScale+wave.z*wet+chop-drop;
+ current=vec4(stream.xy*speed+wake.xy*wet,column,section.z);
  white=vec4(section.x*supply,breaking,wave.xy*wet);
  float canopy=max(waterShelter(pos).x,forestClimate(pos.xz).r*.92);
  weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,max(wake.z,wake.w))*wet,wet);

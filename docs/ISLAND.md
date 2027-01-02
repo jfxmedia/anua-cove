@@ -26,6 +26,11 @@ time and pose, not a locked weather preset.
   The moisture field blends both surveys and fades toward salt exposure. It is
   not a groundwater simulation. New ground details use the existing light bake;
   the canopy field and dynamic shadows update separately.
+- `?start=chute` looks upstream from the pool under the first steep rock
+  steps. Walk up the channel to see how the jet splits around the stones.
+  At `?start=glide` the water spreads out to ten feet across under an opening
+  in the canopy. The typical reach is a little over four feet wide after rain.
+  The old inlet under the lower bends is now a wooded slope down to the sea.
 - `?start=rapids` puts you ankle-deep between two boulder groups. Follow
   the current down to the falls or walk upstream past the wider pools.
   At `?start=deadfall` a trunk lodged against a rock splits the current.

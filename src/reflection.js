@@ -1,3 +1,4 @@
+import { stageDrop } from './upper-grade.js'
 import { course } from './upper-course.js'
 import { creekAt, falls } from './jungle-creek.js'
 import * as T from 'three'
@@ -6,17 +7,18 @@ import { islandLayout } from './probe-layout.js'
 
 // Use one planar view. Keep its elevation quiet during individual waves
 // and when orbiting. On the banks, blend gradually back to the sea plane.
-export function mirrorHeight(x, z, look) {
+export function mirrorHeight(x, z, look, supply = 1) {
   const weight = channelWeight(x, z)
   if (z <= -2) return 0
   const base = weight ? head(z) * weight * (1 - ease(1.15, 3.1, Math.abs(hollow(x, z)))) : 0
   const inland = z > 16.4 && creekAt(x, z)
   if (!inland) return base
+  const stage = inland.s == null ? inland.level : inland.level - stageDrop(inland.level, supply)
   // The upper bed can be 22 m above the sea. Dropping the mirror even
   // a small fraction of that on a nearby bank loses the entire stream.
   if (inland.s != null && x > 20 && z > 19) {
     const near = ease(20, 23, x)
-    let plane = inland.level
+    let plane = stage
     if (look && inland.bank < 2.8) {
       // Follow the reach in front of the eye on sloping riffles.
       // Fade the correction before looking across or beyond a bank.
@@ -24,12 +26,13 @@ export function mirrorHeight(x, z, look) {
       const ahead = creekAt(x + distance * look.x, z + distance * look.z)
       if (ahead?.s != null) {
         const bias = (1 - ease(.05, .85, ahead.bank)) * (1 - ease(1.7, 2.8, inland.bank))
-        plane += near * bias * .35 * Math.tanh((ahead.level - plane) / .48)
+        const next = ahead.level - stageDrop(ahead.level, supply)
+        plane += near * bias * .35 * Math.tanh((next - plane) / .48)
       }
     }
     return plane * (1 - ease(.65 + 1.95 * near, 3.9 + 1.05 * near, inland.bank))
   }
-  const surface = inland.level * (1 - ease(.65, 3.9, inland.bank))
+  const surface = stage * (1 - ease(.65, 3.9, inland.bank))
   return base + (surface - base) * ease(16.4, 17.5, z)
 }
 

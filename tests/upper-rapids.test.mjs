@@ -4,6 +4,8 @@ import { columnFraction, course, stationAt, upperAt, upperDischarge } from '../s
 import { obstacles } from '../src/upper-obstacles.js'
 import { wood } from '../src/upper-wood.js'
 import { rapidField, rapids, touchesWood } from '../src/upper-rapids.js'
+import { stageDrop, stageSpeed } from '../src/upper-grade.js'
+import { flowFraction } from '../src/rain-cycle.js'
 import { rapidSpray } from '../src/rapid-spray.js'
 
 function section(p, side) {
@@ -21,25 +23,31 @@ test('the same discharge crosses glides, bends, rocks and grounded trunks', () =
     for (let i = 0; i <= 16; i++) points.push(stationAt(a.s + (end.s - a.s) * i / 16))
   }
   for (const p of points) {
-    let discharge = 0
+    let discharge = 0, low = 0, partial = 0
+    const dry = stageDrop(p.level, .16), middle = stageDrop(p.level, .52)
     for (let i = 0; i < samples; i++) {
       const q = section(p, p.width * ((2 * i + 1) / samples - 1))
       const a = rapids(q)
-      discharge -= q.depth * (a.vx * q.tx + a.vz * q.tz) * 2 * q.width / samples
+      const flux = -(a.vx * q.tx + a.vz * q.tz) * 2 * q.width / samples
+      discharge += q.depth * flux
+      low += Math.max(0, q.depth - dry) * flux * stageSpeed(a.hydraulicDepth, dry, .16)
+      partial += Math.max(0, q.depth - middle) * flux * stageSpeed(a.hydraulicDepth, middle, .52)
       assert.ok(Math.hypot(a.vx, a.vz) < 4.7)
       assert.ok(Math.abs(a.lift) <= .56 * q.depth)
       assert.ok(a.air >= 0 && a.air <= 1 && a.foam >= 0 && a.foam <= 1)
       assert.ok(Math.abs(a.swirl) <= 1)
       assert.ok(Math.max(Math.abs(a.vx), Math.abs(a.vz)) < 127 / 30, 'wake chart velocity range')
-      if (p.width > .95) assert.equal(a.foam, 0)
+      if (p.width > 1.1 && p.slope < .035) assert.equal(a.foam, 0)
     }
     assert.ok(Math.abs(discharge - upperDischarge) < .003, `${discharge} at ${p.s}m`)
+    assert.ok(Math.abs(low - upperDischarge * .16) < .0006, `${low} at ${p.s}m`)
+    assert.ok(Math.abs(partial - upperDischarge * .52) < .003, `${partial} at ${p.s}m`)
   }
 })
 
 test('gravel slows both margins and the surface turns with each changing bank', () => {
   const open = rapidField([])
-  for (const s of [50, 54]) {
+  for (const s of [51, 54]) {
     const p = stationAt(s)
     const widening = stationAt(s - .15).width - stationAt(s + .15).width
     const center = open(section(p, 0))
@@ -55,7 +63,7 @@ test('gravel slows both margins and the surface turns with each changing bank', 
 })
 
 test('a raised stone splits a rapid, lifts the bow and leaves distinct, converging foam tails', () => {
-  const p = stationAt(50)
+  const p = stationAt(54)
   const b = { s: p.s, side: 0, r: .18, top: p.level + .18 }
   const live = rapidField([b]), open = rapidField([])
   const buried = rapidField([{ ...b, top: p.level - p.depth - .1 }])
@@ -128,6 +136,23 @@ test('spray follows gravity, returns to moving caps and replays independently of
     arcs++
   }
   assert.ok(arcs > 3 && caps > 3)
+  const step = stationAt(53)
+  const close = frame(8, step, 8)
+  assert.equal(close.n, 8)
+  for (let i = 0; i < close.n; i++) {
+    const p = i * 3
+    assert.ok(Math.hypot(close.pos[p] - step.x, close.pos[p + 2] - step.z) < 1)
+  }
+  const receding = frame(78, step), supply = flowFraction(78)
+  let returning = 0
+  for (let i = 0; i < receding.n; i++) {
+    const [x, y, z] = receding.pos.subarray(i * 3, i * 3 + 3)
+    const q = upperAt(x, z)
+    const level = q.level - stageDrop(q.level, supply) + supply * rapids(q).lift
+    assert.ok(y >= level - .0001)
+    if (Math.abs(y - level - .001) < .0001) returning++
+  }
+  assert.ok(returning > 0)
   assert.equal(frame(200).n, 0, 'low discharge')
   const { x, z } = wetLog()
   for (const time of [8, 200, 368]) {
