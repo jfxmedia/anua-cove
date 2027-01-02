@@ -392,7 +392,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       vz: .42 * e.vz + speed * sin(a),
       currentX: -.62 - .14 * e.rough, currentZ: .16 * e.vz, bed: 0,
       r: (.018 + .031 * random()) * (.84 + .27 * e.rough) * (fine ? .38 : shelfHit ? .88 : 1),
-      age: 0, emerged: 0, spin: 0, slope: 0,
+      age: 0, emerged: 0, edgeAge: 0, spin: 0, slope: 0,
       life: fine ? .28 + .39 * random() : poolHit ? 1.25 + 1.15 * random() : .46 + .61 * random(),
       attached: !!e.wall, depth: 0, down: e.wall ? .29 : 0, pressure: 0, bend: e.wall ? 1 : 0,
     }
@@ -667,7 +667,12 @@ export function cascadeFoam(world, waterScene, params, creek) {
       }
       const cover = min(1, max(0, (.68 - abs(p.z - falls.z)) / .22))
       p.y = top + cover * min(lip ? .003 : .007, .31 * p.r)
-      if (!lip) return
+      if (!lip) {
+        // Froth gathers as the wet patch reaches the last few cm of
+        // its own shelf. Backing away from the edge drains this supply.
+        p.edgeAge = max(0, p.edgeAge + step * (p.x - edge < 1.4 * p.r ? 1 : -2))
+        return
+      }
       p.attached = true
       p.down = .55
       p.x = edge
@@ -675,6 +680,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
     // On a rough face keep the patch on the same piece of stone.
     // The foremost wall can switch by tens of cm at a narrow crack.
+    p.edgeAge += step
     p.down += (.04 + .17 * p.seed - p.down) * .14
     p.bend = min(1, p.bend + dt * 8)
     const nextY = p.y - p.down * dt
@@ -898,15 +904,24 @@ export function cascadeFoam(world, waterScene, params, creek) {
   // Each has a different drainage time. Never grow caps on free spray.
   function ledgeBubbles(p, width, wet) {
     const lift = min(.0045, .23 * width) * (.35 + .65 * wet)
-    for (let i = 0; i < 3; i++) {
+    const edge = p.stage >= 0 && p.edgeAge > 0
+    const count = edge && !p.fine ? capsPerPatch : 3
+    for (let i = 0; i < count; i++) {
       const seed = (p.seed * (7 + 10 * i)) % 1
-      const life = min(1, 5 * (wet - .20 - .29 * seed), 21 * p.age - .52 * i)
-      if (life <= 0) continue
-      const radius = min(.009, width * (.17 + .22 * seed)) * life
+      const small = i >= 3 || p.fine
+      // Fresh wall strikes and the turn over the lip can carry a
+      // second group of small caps. Each opens at its own film thickness.
+      const timing = (p.seed * (31 + 8 * i)) % 1
+      const growth = small ? 24 * p.edgeAge - 1.7 * timing : 21 * p.age - .52 * i
+      const left = wet - (small ? .17 + .27 * seed : .20 + .29 * seed)
+      if (growth <= 0 || left <= 0) continue
+      const life = min(1, growth, (edge ? 28 : 5) * left)
+      const scale = small ? .14 + .15 * timing : .17 + .22 * seed
+      const radius = min(.009, width * scale) * life
       if (radius < .0014) continue
       const angle = p.a + 2.4 * i + .52 * seed
-      const u = (.10 + .08 * i) * cos(angle)
-      const v = (.14 + .13 * i) * sin(angle)
+      const u = (small ? .22 + .05 * seed : .10 + .08 * i) * cos(angle)
+      const v = (small ? .44 + .13 * timing : .14 + .13 * i) * sin(angle)
       const side = v * (1 - .39 * u * u + .21 * u) + u * (1 - u) * (.5 - p.seed)
       const h = .0004 + lift * (1 - v * v) * (1 - .57 * u * u)
       suds.add(p.x + along.x * u + across.x * side + normal.x * h,
@@ -959,7 +974,12 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const inPool = stage === 2
     foam.add(x, y, z, r, along.x, along.y, along.z, inPool ? -max(.000001, seed) : seed, across, wet)
     if (inPool) surfaceBubbles(p, r, age, retained, obstacles)
-    else if (!p.fine && (stage >= 0 || p.attached)) ledgeBubbles(p, width, wet)
+    else {
+      // Fine spray needs a wet rock face. Larger patches can also
+      // travel over a shelf or cling to a moving obstacle.
+      const supported = p.fine ? stage >= 0 && p.attached : stage >= 0 || p.attached
+      if (supported) ledgeBubbles(p, width, wet)
+    }
   }
 
   function publish(obstacles) {
