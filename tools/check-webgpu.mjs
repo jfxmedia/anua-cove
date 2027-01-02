@@ -7,6 +7,7 @@ import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
 import { trailStart } from '../src/mountain.js'
 import { cliffStart, pocketStart, summit } from '../src/headland.js'
+import { checkRockClusters } from './check-rock-clusters.mjs'
 import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
@@ -111,6 +112,7 @@ async function verifyIsland() {
   const compute = await browser.newPage()
   await compute.route('**/*', r => r.fulfill({ body: '', contentType: 'text/html' }))
   await compute.goto('http://127.0.0.1:45872/')
+  await checkRockClusters(compute)
   await checkSwashFront(compute)
   await checkBreakers(compute)
   await checkRefraction(compute)
@@ -854,6 +856,7 @@ async function verifyIsland() {
   const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view
+    await view.springClusters.ready
     const samples = [], positions = []
     const spray = water.waterScene.getObjectByName('Water spray')
     const lowland = view.canopyBirds.birds.slice(4)
@@ -925,9 +928,12 @@ async function verifyIsland() {
   const shoots = await page.evaluate(async () => {
     const { player, view, renderer } = anua
     await view.moss.ready
+    await view.springClusters.pending
     const lens = { x: 14.37, y: 1.87, z: 21.31, yaw: -Math.PI / 2, pitch: 0 }
     view.render(player, 13.2, 12, null, null, lens)
     await renderer.settle()
+    if (renderer.info.render.gpuRockDraws !== 1 || !(view.springClusters.stats?.triangles > 0))
+      throw Error('Missing indirect main-view rock draw')
     return [view.moss.stems, view.moss.leaves].map(mesh => mesh.visible ? mesh.geometry.instanceCount : 0)
   })
   assert(shoots[0] >= shoots[1] && shoots[1] > 0, JSON.stringify(shoots))

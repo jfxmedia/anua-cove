@@ -201,6 +201,7 @@ function sectionStats(intervals, samples) {
     ...(samples.some(s => s.gpuFoliageDraws > 0) && {
       meanGpuFoliageDraws: samples.reduce((sum, s) => sum + (s.gpuFoliageDraws ?? 0), 0) / samples.length,
     }),
+    ...(samples.some(s => s.gpuRockDraws > 0) && { indirectRocks: true }),
     shoreCpuMs: cpu.mean,
     shoreCpuP95Ms: cpu.p95,
     ...(Number.isFinite(samples[0].callbackMs) ? detail(samples, intervals) : {}),
@@ -479,6 +480,8 @@ export function walkSummary(run) {
   }
   const rows = Object.entries(run.sections).map(([key, s]) => [sectionNames[key] ?? key, s])
   if (all) rows.unshift(['All', all])
+  if (rows.some(([, s]) => s.indirectRocks))
+    lines.push('Draws include indirect spring rocks. Triangle counts exclude those rocks.')
   if (rows.some(([, s]) => s.meanGpuFoliageDraws > 0))
     lines.push('GPU foliage enabled · Draws include indirect leaves. Triangle counts exclude those leaves.')
   lines.push(

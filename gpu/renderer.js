@@ -87,7 +87,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     vp = new T.Matrix4(),
     frustum = new T.Frustum()
   const builtins = { cameraPosition: new T.Vector3() }
-  const stats = { calls: 0, triangles: 0, gpuFoliageDraws: 0 }
+  const stats = { calls: 0, triangles: 0, gpuFoliageDraws: 0, gpuRockDraws: 0 }
   let target = null,
     alpha = 1,
     pending = null
@@ -95,6 +95,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     geometry.upload()
     uniforms.upload()
     device.queue.submit([commands.finish()])
+    geometry.submitted()
   }
   // Queue writes take effect before the next submission. Finish earlier
   // readers before changing an input shared by successive passes.
@@ -152,7 +153,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     builtins.direction = out.screen ? -1 : 1
     for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, out.alphaSkip ? 0 : alpha]
     const commands = pending ?? device.createCommandEncoder()
-    geometry.compact(commands, draws, timer.writes)
+    geometry.compact(commands, draws, timer.writes, target?.springClusters, camera, frustum, out.height)
     const pass = commands.beginRenderPass({
       timestampWrites: timer.writes(detail),
       colorAttachments: out.colors,
@@ -181,6 +182,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       reconstruction(device, images, () => pending, base, composite, hull, stone, timer.writes),
     receiverProbe: () => receiverProbe(device, images),
     instanceBatches: geometry.batches,
+    springClusters: geometry.springClusters,
     domElement: canvas,
     capabilities: {
       maxSamples: 4,
@@ -198,7 +200,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       render: stats,
       reset() {
         materials.beginFrame()
-        stats.calls = stats.triangles = stats.gpuFoliageDraws = 0
+        stats.calls = stats.triangles = stats.gpuFoliageDraws = stats.gpuRockDraws = 0
       },
     },
     setSize(width, height) {

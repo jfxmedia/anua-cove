@@ -237,6 +237,10 @@ export function createView(
     avatar.actor,
   )
   const base = new T.WebGLRenderTarget(1, 1)
+  // Only the main opaque target uses the streamed rock draw. Mirrors,
+  // sunlight, startup and the reference switch retain their own tile lists.
+  if (env.springRock && diagnostic.get('rockClusters') !== '0')
+    base.springClusters = renderer.springClusters?.(env.springRock)
   base.samples = initialSampling ? 0 : samples
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
   const caustics = causticProjector(u, camera)
@@ -628,6 +632,7 @@ export function createView(
         draws: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         gpuFoliageDraws: renderer.info.render.gpuFoliageDraws,
+        gpuRockDraws: renderer.info.render.gpuRockDraws,
       })
   }
   function dispose() {
@@ -647,6 +652,7 @@ export function createView(
     geometries.forEach((g) => g.dispose())
     plants?.dispose()
     moss.dispose()
+    base.springClusters?.dispose()
     visibility.dispose()
     layers.dispose()
     u.twilightMap.value.dispose()
@@ -753,6 +759,7 @@ export function createView(
     brush,
     garden,
     moss,
+    springClusters: base.springClusters,
     avatar,
     updateAtmosphere,
     senses,
