@@ -1,3 +1,4 @@
+import { stageDrop, stageFraction, stageSpeed } from '../src/upper-grade.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Vector2, Vector4 } from 'three'
@@ -14,14 +15,14 @@ test('the narrow wake chart matches the bed, pressure head, velocities and solid
   const chart = upperWakeChart()
   const { width, height, data } = chart.image
   assert.equal(width, 256)
-  assert.ok(height <= 256)
+  assert.ok(height <= 640)
   function sample(x, z) {
     const i = Math.floor((x - 17) * 10), j = Math.floor((z - 16) * 10)
     const row = j - 2 * data[4 * i]
     if (row < 0 || row >= data[4 * i + 1]) return 0
-    const k = 4 * (data[4 * i + 2] + data[4 * i + 3] * width + row)
+    const k = 4 * (4 * (data[4 * i + 2] + data[4 * i + 3] * width) + 2 * row)
     assert.ok(k >= 0 && k < data.length)
-    if (data[k + 2] === 255) return -1
+    if (data[k + 2] === 255 || (data[k + 7] & 1)) return -1
     if (data[k + 2] === 0) return 0
     const X = 17 + (i + .5) / 10, Z = 16 + (j + .5) / 10
     const p = creekAt(X, Z)
@@ -29,8 +30,12 @@ test('the narrow wake chart matches the bed, pressure head, velocities and solid
     assert.ok(Math.abs((data[k] - 128) / 30 - p.vx) < .017)
     assert.ok(Math.abs((data[k + 1] - 128) / 30 - p.vz) < .017)
     for (const scale of [.16, .68, 1]) {
-      const column = data[k + 2] / 500 + scale * (data[k + 3] - 128) / 1400
-      assert.ok(Math.abs(column - (p.level - land(X, Z) + scale * p.lift)) < .0014)
+      const fall = data[k + 6] * stageFraction(scale) / 4000
+      const cross = (data[k + 4] + data[k + 5] * 256) / 65535
+      const ratio = stageSpeed(cross, fall, scale)
+      assert.ok(Math.abs(ratio - stageSpeed(p.hydraulicDepth, stageDrop(p.level, scale), scale)) < .005)
+      const column = data[k + 2] / 500 + scale * (data[k + 3] - 128) / 1400 - fall
+      assert.ok(Math.abs(column - (p.level - stageDrop(p.level, scale) - land(X, Z) + scale * p.lift)) < .0015)
     }
     return 1
   }

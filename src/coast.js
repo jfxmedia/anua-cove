@@ -1,3 +1,4 @@
+import { valleyFloor } from './creek-valley.js'
 import { bankSite } from './creek-site.js'
 import { creekAt, creekBed } from './jungle-creek.js'
 import { mountainHeight, nearestTrail, originalMountainHeight, originalNearestTrail } from './mountain.js'
@@ -114,8 +115,24 @@ export function station(z, channel = 1) {
 }
 export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
 // Interpolated painting masks. Red is soil, green is the wet understory,
-// blue is the narrow ridge of washed-up fragments above the swash.
+// blue is washed-up shell on the beach or exposed aggregate in the valley.
 export function pigments(x, z, y, creek = creekAt(x, z)) {
+  if (x > 17.1 && creek?.s != null && creek.bank < 1.15) {
+    // Sort the bed once from the surveyed current. Inner bends collect
+    // fines and wet litter. Swift tongues and outer banks expose rock.
+    // A passing pressure wave can wet that rock, never move its joints.
+    const [soil, damp] = forestPaint(x, z, y)
+    const margin = smooth(1.12, -.08, creek.bank)
+    const inside = Math.tanh(6 * creek.bend * creek.side / creek.width)
+    const jet = smooth(.24, 1.23, Math.hypot(creek.vx, creek.vz))
+    const riffle = smooth(.017, .16, creek.slope)
+    const aggregate = clamp(.19 + .41 * jet + .35 * riffle - .32 * inside + .12 * creek.air)
+    return [
+      soil * (1 - .89 * margin),
+      damp + margin * (.81 - .39 * aggregate - damp),
+      aggregate,
+    ]
+  }
   if (creek && creek.bank < .7) {
     const wet = smooth(.7, -.15, creek.bank) * smooth(14, 17, z)
     const base = forestPaint(x, z, y)
@@ -264,7 +281,7 @@ function islandBed(x, z, raised) {
 }
 
 export function land(x, z) {
-  return creekBed(x, z, forestSurvey(x, z))
+  return creekBed(x, z, valleyFloor(x, z, forestSurvey(x, z), nearestTrail))
 }
 
 // Use the original ridgeline for scatter decisions before grading the creek.

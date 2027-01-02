@@ -1,3 +1,5 @@
+import { course, stationAt } from '../src/upper-course.js'
+import { stageDrop } from '../src/upper-grade.js'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { batchCoastCells } from '../src/beach-mesh.js'
@@ -58,6 +60,13 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     return mesh
   }}
   terrain(env)
+  // Even in recession the actual coarse triangles must not dam the
+  // oblique reaches or cut a dry seam where the home survey ends.
+  for (let s = 1.3; s < course.at(-1).s - .15; s += .04) {
+    const p = stationAt(s)
+    const bed = floorSample(env.floorPatches, p.x, p.z)
+    assert.ok(p.level - stageDrop(p.level, .16) - bed.y > .008, `Dry centre at ${s}`)
+  }
   const blockers=meshes.filter(m=>m.material.flags.some(f=>f==='GROUND'||f==='HEADLAND'))
   assert.equal(blockers.length,env.floorPatches.length+5)
   for(const m of blockers)assert(m.cast&&m.reflect,m.name)

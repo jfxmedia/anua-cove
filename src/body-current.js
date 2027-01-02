@@ -1,3 +1,4 @@
+import { stageDrop, stageSpeed } from './upper-grade.js'
 import { flowFraction } from './rain-cycle.js'
 import { creekAt } from './jungle-creek.js'
 import { clamp, smooth } from './coast.js'
@@ -33,7 +34,9 @@ export function readCurrent(p, dt, t) {
   const response = 1 - exp(-dt * 6)
   const creek = z >= 16.4 && creekAt(x, z)
   if (creek && creek.bank <= .12) {
-    const scale = flowFraction(t)
+    const supply = flowFraction(t)
+    const scale = x > 17.1 && creek.s != null
+      ? stageSpeed(creek.hydraulicDepth, stageDrop(creek.level, supply), supply) : supply
     const blend = smooth(16.4, 17.5, z)
     vx += (creek.vx * scale - vx) * blend
     vz += (creek.vz * scale - vz) * blend

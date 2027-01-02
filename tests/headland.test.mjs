@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { land, originalForestSurvey } from '../src/coast.js'
+import { valleyFloor } from '../src/creek-valley.js'
+import { originalNearestTrail } from '../src/mountain.js'
 import { creekBed } from '../src/jungle-creek.js'
 import { cliffStart, cliffX, cliffWidth, exposure, pocketStart, summit } from '../src/headland.js'
 import { Walker } from '../src/physics.js'
@@ -81,7 +83,9 @@ test('the star is the island high point and the cove and surviving lowlands reta
       const y = land(x, z)
       if (x !== summit.x || z !== summit.z) assert(y < summit.y)
       if (x > 385) continue
-      assert.equal(y, creekBed(x, z, originalForestSurvey(x, z)), `land at ${x},${z}`)
+      // Compare summit surveys under the same creek and coastal earthworks.
+      const floor = valleyFloor(x, z, originalForestSurvey(x, z), originalNearestTrail)
+      assert.equal(y, creekBed(x, z, floor), `land at ${x},${z}`)
     }
   }
 })

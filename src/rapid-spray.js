@@ -2,6 +2,7 @@ import { rng, smooth } from './coast.js'
 import { flowFraction } from './rain-cycle.js'
 import { course, stationAt, upperAt } from './upper-course.js'
 import { obstacles } from './upper-obstacles.js'
+import { stageDrop, stageSpeed } from './upper-grade.js'
 import { rapids, touchesWood } from './upper-rapids.js'
 import { wood } from './upper-wood.js'
 
@@ -24,6 +25,24 @@ for (const b of wood) {
     const sign = Math.sign(dx * p.tz - dz * p.tx)
     sites.push({ x, z, r: sqrt(wet), nx: -sign * dz / length, nz: sign * dx / length })
   }
+}
+
+// Restrict impact checks to the few stones intersecting a metre tile.
+// Rocky steps should cost local contacts, even with a long valley.
+const nearby = new Map()
+for (const b of obstacles) {
+  for (let x = floor(b.x - b.r); x <= floor(b.x + b.r); x++)
+    for (let z = floor(b.z - b.r); z <= floor(b.z + b.r); z++) {
+      const cell = x + 256 * z
+      if (!nearby.has(cell)) nearby.set(cell, [])
+      nearby.get(cell).push(b)
+    }
+}
+function blocked(x, y, z) {
+  const rocks = nearby.get(floor(x) + 256 * floor(z))
+  if (rocks) for (const o of rocks)
+    if (y < o.top && (x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r) return true
+  return touchesWood(x, y, z)
 }
 
 // Reconstruct each short-lived spray event from the water clock. Cache
@@ -50,48 +69,65 @@ function launch(b, j, tick) {
   const r = b.r * (1.085 + .19 * random())
   const x = b.x + r * nx - offset * nz, z = b.z + r * nz + offset * nx
   const p = upperAt(x, z)
-  if (!p || p.depth < .022) return
+  if (!p) return
+  const drawdown = stageDrop(p.level, supply)
+  if (p.depth - drawdown < .022) return
   const flow = rapids(p)
+  const speed = stageSpeed(flow.hydraulicDepth, drawdown, supply)
   if (random() >= flow.air) return
 
   // The bow redirects part of the incoming head upwards. The rest
   // skims the face tangentially, carrying more speed on the shoulders.
   const into = min(0, nx * flow.vx + nz * flow.vz)
-  const carry = supply * (.32 + .3 * random()), spread = .04 + .19 * random()
+  const carry = speed * (.32 + .3 * random()), spread = .04 + .19 * random()
   const vx = (flow.vx - into * nx) * carry + spread * nx
   const vz = (flow.vz - into * nz) * carry + spread * nz
-  const energy = .21 * (flow.vx ** 2 + flow.vz ** 2) + 19.62 * max(0, flow.lift)
-  const up = supply * min(1.56, sqrt(energy) * (.53 + .91 * random()))
-  const head = p.level + flow.lift * supply
-  if (touchesWood(x, head, z)) return
+  const energy = .21 * speed ** 2 * (flow.vx ** 2 + flow.vz ** 2) + 19.62 * supply * max(0, flow.lift)
+  const up = min(1.56, sqrt(energy) * (.53 + .91 * random()))
+  const head = p.level - drawdown + flow.lift * supply
+  if (blocked(x, head, z)) return
 
   // First intersect the tangent plane, then account for the changing
   // pressure head and bed slope along the descending arc.
   let end = max(0, (up - (p.tx * vx + p.tz * vz) * p.slope) / 4.905)
-  let drift
+  let drift, slip
   for (let i = 0; i < 3; i++) {
     const q = upperAt(x + vx * end, z + vz * end)
-    if (!q || q.depth <= .007) return
+    if (!q) return
+    const fall = stageDrop(q.level, supply)
+    if (q.depth - fall <= .007) return
     drift = rapids(q)
-    const drop = head - q.level - supply * drift.lift
+    slip = stageSpeed(drift.hydraulicDepth, fall, supply)
+    const drop = head - q.level + fall - supply * drift.lift
     end = (up + sqrt(max(0, up * up + 19.62 * drop))) / 9.81
   }
   const radius = .0019 + .0039 * random(), survival = .075 + .15 * random()
   event.drop = { born, x, z, head, vx, vz, up, end, radius, survival,
-    dx: drift.vx * supply, dz: drift.vz * supply }
+    dx: drift.vx * slip, dz: drift.vz * slip }
   return event.drop
 }
 
+// A cluster can fill the shared sprite buffer. Prioritize local detail
+// without changing launch seeds, event history or the river simulation.
+const visible = [], distances = new Float32Array(sites.length)
+const nearest = (a, b) => distances[a] - distances[b]
 export function rapidSpray(t, eye, spray, radii, flight, n) {
   if (!eye || eye.x < course[0].x - 15 || n >= radii.length) return n
   const supply = flowFraction(t)
   if (supply <= .16) return n
   const limit = min(radii.length, n + 192)
-  for (let j = 0; j < sites.length && n < limit; j++) {
+  visible.length = 0
+  for (let j = 0; j < sites.length; j++) {
     const b = sites[j]
     const range = (eye.x - b.x) ** 2 + (eye.z - b.z) ** 2
     if (range >= 225) continue
-    const near = smooth(225, 81, range)
+    distances[j] = range
+    visible.push(j)
+  }
+  visible.sort(nearest)
+  for (const j of visible) {
+    if (n >= limit) break
+    const b = sites[j], near = smooth(225, 81, distances[j])
     for (let i = floor(t * rate); i >= floor((t - life) * rate) && n < limit; i--) {
       const d = launch(b, j, i)
       if (!d) continue
@@ -103,11 +139,12 @@ export function rapidSpray(t, eye, spray, radii, flight, n) {
       const arc = min(age, d.end), drift = max(0, elapsed)
       const x = d.x + d.vx * arc + d.dx * drift, z = d.z + d.vz * arc + d.dz * drift
       const p = upperAt(x, z)
-      if (!p || p.depth <= .007) continue
-      const level = p.level + supply * rapids(p).lift
+      if (!p) continue
+      const drop = stageDrop(p.level, supply)
+      if (p.depth - drop <= .007) continue
+      const level = p.level - drop + supply * rapids(p).lift
       const y = drift ? level + .001 : d.head + age * (d.up - 4.905 * age)
-      if (y < level || touchesWood(x, y, z)) continue
-      if (obstacles.some(o => y < o.top && (x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r)) continue
+      if (y < level || blocked(x, y, z)) continue
       const fade = min(1, age * 70, (life - age) * 18) * smooth(d.survival, .03, drift)
       spray[3 * n] = x
       spray[3 * n + 1] = y

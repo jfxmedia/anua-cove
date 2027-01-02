@@ -80,16 +80,20 @@ export function islandWaves() {
       const edge = Math.min(64 - Math.abs(x), z + 44, 84 - z)
       // The cove chart starts fading at z = 4.3. Carry the island's
       // shallow-water response all the way through that overlap.
-      const weight =
-        smooth(1, 9, edge) *
+      const shelf =
         (1 - smooth(11, 20, Math.abs(d[k]))) *
         smooth(0, 4, Math.max(Math.abs(x) - 13, -z - 9, z))
+      // The new headland approaches the east edge of the survey. A
+      // broad phase blend still turns incoming crests smoothly, but the
+      // shallow bed shoals right up to the last metre of valid samples.
+      const weight = smooth(1, 9, edge) * shelf
+      const shoal = x > 55 && z < 20 ? smooth(1, 2, edge) * shelf : weight
       const delay = (z + 12) / 3.15 + 0.037 * x
       const time = delay + (local - delay) * weight
       const word = Math.round(clamp((time + 16) / 64) * 65535)
       atlas[k * 4] = word >> 8
       atlas[k * 4 + 1] = word & 255
-      atlas[k * 4 + 2] = Math.round(255 * weight * (1 - smooth(0.025, 0.97, depth)) * 0.95)
+      atlas[k * 4 + 2] = Math.round(255 * shoal * (1 - smooth(0.025, 0.97, depth)) * 0.95)
       atlas[k * 4 + 3] = Math.round(255 * clamp((bed[k] + 6) / 7))
     }
   return atlas
