@@ -6,6 +6,7 @@ import { falls } from './jungle-creek.js'
 const { abs, max, min, hypot, round } = Math
 const clamp = (v, a, b) => max(a, min(b, v))
 const cell = .043
+const bead = .000006
 const width = 16
 const columns = width * 2 + 1
 const g = 9.81
@@ -27,25 +28,42 @@ export function cascadeFilm(rate) {
     }
   }
 
+  const lip = {}, face = {}
   function feed(p, stage, x, z, speed, air, froth = 0) {
     if (abs(z - falls.z) > cell * width) return
     const edge = ledgeFront(stage, z)
     if (abs(x - edge) > .032) return
-    const y = ledgeHeight(stage, edge, z)
+    const y = ledgeHeight(stage, edge, z, lip)
     const left = z - .026, right = z + .026
     const l = ledgeHeight(stage, ledgeFront(stage, left), left)
     const r = ledgeHeight(stage, ledgeFront(stage, right), right)
     const cut = clamp((l + r - 2 * y) * 20, -.55, 1)
-    // The sharp turn into a deep undercut sheds a faster film sooner.
-    // Slower, thinner margins can wrap around a rounded, wet corner.
-    const bend = clamp((ledgeWall(stage, y - .04, z) - edge) * 16, 0, 1)
-    const retained = clamp((.127 + .094 * cut - .061 * bend) /
-      (.32 + .43 * speed ** 2 + .34 * p.load), .018, .31)
-    const volume = p.volume * retained
-    p.volume -= volume
     const aim = z + clamp(.45 * (l - r), -.023, .023)
     const i = clamp(round((aim - falls.z) / cell), -width, width)
     const c = channels[stage * columns + width + i]
+    // A wetted outlet can pull more of the next sheet around the corner.
+    // Count the previous tick's connected water only. A detached jet,
+    // the other side of a fracture and this tick's pending mass cannot
+    // prime the outlet. Once the tail passes, the dry threshold returns.
+    let attached = 0
+    for (const q of c.points) {
+      if (!q.wall || q.stage !== stage) continue
+      const d2 = (q.x - edge) ** 2 + (q.y - y) ** 2 + (q.z - z) ** 2
+      if (d2 >= cell * cell) continue
+      ledgeWall(stage, min(y - .001, q.y), q.z, face)
+      if (face.block && face.block === lip.block) attached += q.volume * (1 - d2 / (cell * cell))
+    }
+    // Match the 3D pressure field's precision for this feedback signal.
+    // Otherwise sub-resolution differences left by a departing obstacle
+    // can feed the next sheet indefinitely. Keep both volumes in doubles.
+    const wet = Math.fround(attached / (attached + bead))
+    // The sharp turn into a deep undercut sheds a faster film sooner.
+    // Slower, thinner margins can wrap around a rounded, wet corner.
+    const bend = clamp((ledgeWall(stage, y - .04, z) - edge) * 16, 0, 1)
+    const retained = clamp((.127 + .094 * cut - .061 * bend + .05 * wet) /
+      (.32 + .43 * speed ** 2 + .34 * p.load), .018, .31)
+    const volume = p.volume * retained
+    p.volume -= volume
     c.z += z * volume
     c.rough += p.rough * volume
     c.air += air * volume
@@ -56,7 +74,7 @@ export function cascadeFilm(rate) {
   function release(c, tick) {
     if (!c.pending) return
     // A starved outlet swells for a few ticks before a bead can escape.
-    if (c.pending < .000006 && ++c.age < 4) {
+    if (c.pending < bead && ++c.age < 4) {
       c.froth *= onStone
       return
     }

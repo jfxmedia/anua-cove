@@ -203,6 +203,7 @@ export class SurfaceRoller {
     }
     this.firstRow = Math.floor(start / w)
     this.endRow = Math.floor(end / w) + 1
+    this.front?.liquid?.shape(pool)
   }
   // Called only on a rising compression. Read the water on either side
   // before pileUp alters it. A bed step with a flat surface has no drive.

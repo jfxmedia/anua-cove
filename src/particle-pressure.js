@@ -24,9 +24,9 @@ function pressureKernel(capacity) {
   const input = new Float32Array(buffer, api.input.value, capacity * 8)
   const neighbors = new Uint32Array(buffer, api.neighbors.value, capacity * (maxNeighbours + 1) + 2)
   const result = new Float32Array(buffer, api.result.value, capacity * 4)
-  function prepare(count) {
+  function prepare(count, width = 0) {
     if (!Number.isInteger(count) || count < 0 || count > capacity) throw new RangeError('Invalid parcel count')
-    api.prepare(count)
+    api.prepare(count, width)
   }
   function solve() {
     api.solve()
@@ -55,7 +55,7 @@ export function createPressure(capacity = 3072, native = true) {
   const offsets = new Float32Array(capacity * 4)
   const result = new Float32Array(capacity * 4)
 
-  function prepare(count) {
+  function prepare(count, width = 0) {
     if (!Number.isInteger(count) || count < 0 || count > capacity) throw new RangeError('Invalid parcel count')
     next.fill(-1, capacity)
     for (let i = 0; i < count; i++) {
@@ -75,6 +75,15 @@ export function createPressure(capacity = 3072, native = true) {
               const r = 8 * j
               const dx = input[r] - x, dy = input[r + 1] - y, dz = input[r + 2] - z
               if (dx * dx + dy * dy + dz * dz >= search * search) continue
+              // Sand uses a search radius smaller than one grid cell.
+              // Its spare word holds a cell index and four closed corners.
+              if (width && (input[8 * i + 7] & 15)) {
+                const tag = input[8 * i + 7]
+                const d = (input[r + 7] >> 4) - (tag >> 4)
+                const corner = d === -width - 1 ? 1 : d === 1 - width ? 2 :
+                               d === width - 1 ? 4 : d === width + 1 ? 8 : 0
+                if (tag & corner) continue
+              }
               links[i * maxNeighbours + n++] = j
               links[j * maxNeighbours + degree[j]++] = i
               if (degree[j] === maxNeighbours) {

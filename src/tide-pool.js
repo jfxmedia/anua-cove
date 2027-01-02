@@ -799,8 +799,11 @@ export class TidePool {
         this.drift.advance(this)
       }
       if (model.stats.steps % this.stride === 0) {
+        const front = this.roller?.front
+        front?.liquid?.advance(this)
         const contacts = this.whitewater(1 / 30)
         if (contacts) this.compress(1 / 30, contacts)
+        front?.liquid?.release(this, front.layer)
         this.drift?.spread(this, 1 / 30)
         this.drift?.bank(this, 1 / 30)
         if (this.trails.enabled) this.bank.advance(this, 1 / 30)

@@ -1,5 +1,5 @@
-import { createPressure } from './particle-pressure.js'
-import { ledgeHeight } from './falls-rock.js'
+import { createPressure, supportRadius } from './particle-pressure.js'
+import { ledgeFront, ledgeHeight } from './falls-rock.js'
 import { falls } from './jungle-creek.js'
 
 const gravity = 9.81
@@ -47,10 +47,19 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
     for (let k = 1; k < rows; k++) {
       for (const p of row(i - k)) if (p.stage !== 3) add(p.live, p.volume)
     }
-    // The thin, adhering film has its own wall constraint. Once detached,
-    // drops can rejoin a nearby jet and exchange momentum with it.
+    // Free drops retain priority when a blocked shelf fills the graph.
     for (const c of film.channels) for (const p of c.points) {
       if (!p.run && !p.wall && count < pressure.capacity) add(p, p.volume)
+    }
+    // At each lip the departing sheet can shear the slower film off
+    // the wall, and the film pulls back on the sheet. Include its real
+    // volume once in the same 3D solve. The rock supplies the remaining
+    // normal reaction in cling() after the equal-and-opposite impulses.
+    for (const c of film.channels) for (const p of c.points) {
+      if (!p.wall || count >= pressure.capacity) continue
+      const edge = ledgeFront(p.stage, p.z)
+      const drop = ledgeHeight(p.stage, edge, p.z) - p.y
+      if ((edge - p.x) ** 2 + drop * drop < supportRadius ** 2) add(p, p.volume)
     }
     pressure.prepare(count)
   }

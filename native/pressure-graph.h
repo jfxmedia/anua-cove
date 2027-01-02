@@ -7,7 +7,7 @@ static inline int pressureCell(double x) {
     return __builtin_isfinite(q) ? int(q - 32 * __builtin_floor(q / 32)) : 0;
 }
 
-extern "C" void prepare(unsigned count) {
+extern "C" void prepare(unsigned count, int width) {
     if (count > capacity) __builtin_trap();
     // One-based links make zero an empty cell. Clear only occupied heads
     // between passes, without a full 32³ scan or a generation counter.
@@ -31,6 +31,16 @@ extern "C" void prepare(unsigned count) {
                         if (dx*dx + dy*dy + dz*dz >= search*search) {
                             prev = j;
                             continue;
+                        }
+                        if (width && (int(input[8*i + 7]) & 15)) {
+                            const int tag = int(input[8*i + 7]);
+                            const int d = (int(input[r + 7]) >> 4) - (tag >> 4);
+                            const int corner = d == -width - 1 ? 1 : d == 1 - width ? 2 :
+                                               d == width - 1 ? 4 : d == width + 1 ? 8 : 0;
+                            if (tag & corner) {
+                                prev = j;
+                                continue;
+                            }
                         }
                         links[i][n++] = j;
                         links[j][degree[j]++] = i;

@@ -4,6 +4,8 @@ import { foamClusters } from './foam-clusters.js'
 import { faceScale } from './swash-roller.js'
 import { lipLift } from './swash-front.js'
 import { sillLoad } from './sill-impact.js'
+import { createPressure } from './particle-pressure.js'
+import { CrestLiquid } from './crest-liquid.js'
 
 // A batch is the skin pushed out in one local pressure step. Neighbours
 // can share a film across cell boundaries, never across different impacts.
@@ -209,6 +211,7 @@ class BreakingFront {
   }
   reset() {
     this.trapped.clear(this.pool)
+    this.liquid?.reset()
     for (const layer of this.layers) layer.t = -Infinity
     this.next = 0
     this.layer = null
@@ -396,19 +399,22 @@ function trappedAir() {
     for (let j = count - 1; j >= 0; j--) {
       const q = active[j],
         { pool } = q
-      const age = t - q.t,
-        dt = t - q.last
+      // The fixed water clock accepts a tick up to 1e-7 s ahead of
+      // presentation. Keep a pocket born on that boundary at zero age.
+      const now = max(t, q.last)
+      const age = now - q.t,
+        dt = now - q.last
       const life = 0.08 + 0.14 * q.strength
       const { model } = pool
       const i = pool.index(q.x, q.z)
-      if (i >= 0 && dt >= 0 && age < life && !pool.solid[i] && model.depth[i] > 0.006) {
+      if (i >= 0 && t >= q.last - 1e-7 && age < life && !pool.solid[i] && model.depth[i] > 0.006) {
         // Integrate the decaying slip using the difference of
         // displacements so short and long render steps shed equal drift.
         const decay = 1 / (1 + 18 * age)
         const travel = (q.side * dt * decay) / (1 + 18 * (q.last - q.t))
         q.x += dt * model.u[i] - travel * q.nz
         q.z += dt * model.v[i] + travel * q.nx
-        q.last = t
+        q.last = now
         const dst = pool.index(q.x, q.z)
         const d2 = (q.x - eye.x) ** 2 + (q.z - eye.z) ** 2
         if (dst >= 0 && !pool.solid[dst] && model.depth[dst] > 0.006 && d2 < 36) {
@@ -435,9 +441,15 @@ function trappedAir() {
 
 export function breakingFront(scene, shore, uniforms, sheets) {
   const trapped = trappedAir()
+  // The two beaches step serially and retain their own trajectories.
+  // Only the temporary pressure graph and projection buffers are shared.
   const sources = [shore.sand, shore.roaming]
     .filter((pool) => pool?.roller)
     .map((pool) => (pool.roller.front = new BreakingFront(pool, trapped, true)))
+  if (sources.length) {
+    const pressure = createPressure()
+    for (const front of sources) front.liquid = new CrestLiquid(pressure, trapped)
+  }
   for (const pool of [shore.pool, shore.spring]) {
     if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
