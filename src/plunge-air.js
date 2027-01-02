@@ -1,6 +1,6 @@
 import { rate } from './cascade.js'
 import { insideBody } from './cascade-contact.js'
-import { land, rng } from './coast.js'
+import { land, rng, smooth } from './coast.js'
 import { ledgeWall, poolWallBound } from './falls-rock.js'
 import { falls, landing } from './jungle-creek.js'
 import { atlasWriter } from './shore-atlas.js'
@@ -172,6 +172,7 @@ export function plungeAir(creek) {
     p.slip = .11 + 2.31 * sqrt(p.radius)
     p.life = .09 + .36 * random()
     p.age = p.depth = 0
+    p.bottom = Infinity
     live.push(p)
   }
 
@@ -179,14 +180,25 @@ export function plungeAir(creek) {
     const wet = creek.poolCell(p.x, p.z)
     if (!wet) return false
     let vx = wet.vx * fraction, vz = wet.vz * fraction
-    let down = p.down, updraft = 0
+    let down = p.down, updraft = 0, follow = 0
     // A horizontal-only current must not inherit the previous sample.
     drift.downFlux = 0
+    drift.bedX = drift.bedZ = 0
     drift.updraft = wet.updraft ?? 0
-    if (current && current(p.x, p.z, drift, !p.age)) {
+    const clearance = p.bottom - p.depth
+    if (current && current(p.x, p.z, drift, !p.age, clearance < .22)) {
       const scale = 1 / sqrt(1 + 3 * (drift.x ** 2 + drift.z ** 2))
-      vx += drift.x * scale
-      vz += drift.z * scale
+      if (!p.age && (drift.bedX || drift.bedZ)) {
+        // Near the gravel the wall jet replaces the surface impulse
+        // and part of the random spread. Use the last terrain contact
+        // so the current fades as the bubble clears the bed.
+        const near = 1 - smooth(0, min(.22, .48 * p.bottom), clearance)
+        follow = near * smooth(0, .04, drift.bedX ** 2 + drift.bedZ ** 2)
+        vx += follow * drift.bedX
+        vz += follow * drift.bedZ
+      }
+      vx += (1 - follow) * drift.x * scale
+      vz += (1 - follow) * drift.z * scale
       if (!p.age) {
         // A fresh jet crossing a rising pocket can sweep it under again.
         // Mixing slows the carrier as it spreads with depth. Its velocity
@@ -200,9 +212,9 @@ export function plungeAir(creek) {
     // sideways. The upward pressure gradient carries the dispersed
     // fringe back through a slower column before it joins the surface.
     const lift = !p.age ? max(0, 1 - p.down / (.85 + p.slip)) : 0
-    vx += p.outX * lift
-    vz += p.outZ * lift
-    const relax = p.age ? .13 : .053
+    vx += p.outX * lift * (1 - follow)
+    vz += p.outZ * lift * (1 - follow)
+    const relax = p.age ? .13 : .053 + .077 * follow
     p.vx += (vx - p.vx) * relax
     p.vz += (vz - p.vz) * relax
     p.x += p.vx * dt
@@ -231,6 +243,7 @@ export function plungeAir(creek) {
     const bed = bottom - p.depth < floor + .09 ? max(floor, land(p.x, p.z)) : floor
     const limit = bottom - bed
     if (limit <= 0) return false
+    p.bottom = limit
     if (p.depth >= limit) {
       p.depth = limit
       p.down = 0

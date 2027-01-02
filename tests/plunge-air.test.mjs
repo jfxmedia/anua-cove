@@ -160,6 +160,43 @@ test('leaving the pool clears the downward carrier before re-entry', () => {
   assert.equal(sample(), 0)
 })
 
+test('the bottom turn carries the same cloud in the direction of the incoming jet', () => {
+  const { creek } = setup()
+  const pockets = plungeAir(creek)
+  const pulse = [{ ...jet, volume: .003, vx: 0, vy: -3.5, vz: 0 }]
+  function track(side, bed, volume = .00009) {
+    creek.reset()
+    pockets.reset()
+    creek.cascade.advance = (tick, level, strike) => {
+      if (tick < 0 || tick >= 12) return
+      for (let j = 0; j < 18; j++)
+        strike(landing, falls.z, .00009 * 3.5, .5, .7, 0, .00009 * side, volume)
+    }
+    const current = (x, z, out, submerged, near) => creek.jetDrift(x, z, out, submerged, bed && near)
+    const centres = []
+    for (let i = 0; i <= 48; i++) {
+      creek.advance(i / 60, pool)
+      pockets.advance(i, i < 5 ? pulse : [], 1, current, [])
+      if (i !== 10 && i !== 48) continue
+      let sum = 0, count = 0
+      pockets.publish({ add(x, y, z) {
+        sum += z - falls.z
+        count++
+      } }, { add() {} }, {})
+      assert(count > 50)
+      centres.push(sum / count)
+    }
+    return centres
+  }
+  for (const side of [-1.35, 1.35]) {
+    const still = track(side, false), moving = track(side, true)
+    assert.equal(still[0], moving[0], 'no bottom transport during the initial dive')
+    assert((moving[1] - still[1]) * Math.sign(side) > .006)
+    assert.deepEqual(track(side, true), moving)
+  }
+  assert.deepEqual(track(1.35, true, 0), track(1.35, false, 0), 'waves alone have no bed jet')
+})
+
 test('clearing and replaying the column preserves the current map and atlas boundaries', () => {
   const { flow, step, creek, strip, image } = setup()
   const saved = image.data.slice()

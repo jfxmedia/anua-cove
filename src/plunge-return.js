@@ -1,5 +1,7 @@
 import { rng, smooth } from './coast.js'
 
+export const minBedDepth = .08
+
 // A shallow jet spreads along the bed before rising outside its own
 // cavity. Transport momentum to that return, not a second dose of water.
 // Each arriving parcel samples one direction of the spreading wall jet.
@@ -11,6 +13,8 @@ export function plungeReturn(wet, column, width, ppm, rate, weight, seed) {
   const flux = (1 - retain) * ppm * ppm / (g * dt)
   const arrivals = Array.from({ length: rate + 1 }, () => [])
   const active = []
+  const turns = Array.from({ length: arrivals.length }, () => [])
+  const route = [], moving = []
   let cursor = 0, random = rng(seed)
 
   function dive(center, a, b, volume, momentum, mx, mz) {
@@ -27,13 +31,16 @@ export function plungeReturn(wet, column, width, ppm, rate, weight, seed) {
     // shelf turns the flow up sooner. Never cross a dry diagonal.
     const steps = Math.ceil(max(abs(dx), abs(dz)) * 2)
     let u = a, w = b, k = center.k
+    route.length = 0
     for (let j = 1; j <= steps; j++) {
       const x = a + dx * (j / steps), z = b + dz * (j / steps)
       const next = center.k + round(x) + width * round(z)
       if (next !== k) {
         const sx = round(x) - round(u), sz = round(z) - round(w)
-        if (!wet[next] || !wet[k + sx] || !wet[k + width * sz] || column[next] < .08) break
+        if (!wet[next] || !wet[k + sx] || !wet[k + width * sz] ||
+            min(column[next], column[k + sx], column[k + width * sz]) < minBedDepth) break
         k = next
+        route.push(k)
       }
       u = x
       w = z
@@ -47,9 +54,57 @@ export function plungeReturn(wet, column, width, ppm, rate, weight, seed) {
     const i = (cursor + n) % arrivals.length
     arrivals[i].push(k, u - round(u), w - round(w), q * (1 - t))
     if (t) arrivals[(i + 1) % arrivals.length].push(k, u - round(u), w - round(w), q * t)
+
+    // Follow the same turn below the surface. Share one impulse over
+    // the cells actually crossed, so a longer route has no extra thrust.
+    // The core descends first. Reserve the end of the trip for the rise.
+    if (!route.length) return
+    const length = sqrt(dx * dx + dz * dz)
+    const descent = 1.38 * depth / v
+    const run = sqrt((u - a) ** 2 + (w - b) ** 2) / ppm
+    const travel = min(1.5 * run / v, .7 * (delay - descent))
+    const share = q / route.length, x = share * dx / length, z = share * dz / length
+    for (let j = 0; j < route.length; j++) {
+      const tick = max(1, round((descent + travel * (j + .5) / route.length) * rate))
+      turns[(cursor + tick) % turns.length].push(route[j], share, x, z)
+    }
+  }
+
+  function spread(row) {
+    for (let i = 0; i < row.length; i += 4) {
+      const c = wet[row[i]]
+      if (!c.bedFlux) moving.push(c)
+      c.bedFlux += row[i + 1]
+      c.bedMX += row[i + 2]
+      c.bedMZ += row[i + 3]
+    }
+    row.length = 0
+    let count = 0
+    for (const c of moving) {
+      // Only the coherent part carries bubbles. Opposing jets cancel
+      // in the vector sum even when the local momentum flux is high.
+      const q = c.bedFlux, limit = min(.055, .15 * column[c.k])
+      if (q <= .00001) {
+        clearBed(c)
+        continue
+      }
+      const scale = sqrt(2 * g * limit / (q * (limit + q)))
+      c.bedX = c.bedMX * scale
+      c.bedZ = c.bedMZ * scale
+      c.bedFlux *= retain
+      c.bedMX *= retain
+      c.bedMZ *= retain
+      moving[count++] = c
+    }
+    moving.length = count
+  }
+
+  function clearBed(c) {
+    c.bedFlux = c.bedMX = c.bedMZ = c.bedX = c.bedZ = 0
   }
 
   function advance(next) {
+    spread(turns[cursor])
     const row = arrivals[cursor]
     cursor = (cursor + 1) % arrivals.length
     for (let i = 0; i < row.length; i += 4) {
@@ -101,6 +156,9 @@ export function plungeReturn(wet, column, width, ppm, rate, weight, seed) {
 
   function reset() {
     for (const row of arrivals) row.length = 0
+    for (const row of turns) row.length = 0
+    for (const c of moving) clearBed(c)
+    moving.length = 0
     for (const c of active) c.returnFlux = c.updraft = 0
     active.length = cursor = 0
     random = rng(seed)
