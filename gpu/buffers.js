@@ -1,18 +1,30 @@
 // Three owns the geometry. Compact tile spans and static instances in
 // the same compute pass before each independently culled view.
 import { instanceBatches, instanceStride } from './instances.js'
+import { springClusters } from './rock-clusters.js'
 import { tileBatches } from './tiles.js'
 
 export function geometryBuffers(device, gpuFoliage = false) {
   const tiles = tileBatches(device)
   const batches = instanceBatches(device, gpuFoliage)
-  function compact(commands, draws, timer) {
+  const reserve = new WeakMap()
+  let selected, feedback
+  function compact(commands, draws, timer, rocks, camera, frustum, height) {
     let pass
     const begin = () =>
       (pass ??= commands.beginComputePass({ timestampWrites: timer?.('compaction') }))
-    tiles.compact(draws, begin)
+    selected = rocks && draws.includes(rocks.mesh) && rocks.prepare(camera, frustum, height, begin) ? rocks : null
+    tiles.compact(draws, begin, selected?.mesh)
     batches.compact(draws, begin)
     pass?.end()
+    if (selected) {
+      selected.feedback(commands)
+      feedback = selected
+    }
+  }
+  function submitted() {
+    feedback?.submitted()
+    feedback = null
   }
   const cache = new WeakMap()
   const zero = device.createBuffer({ size: 16, usage: GPUBufferUsage.VERTEX })
@@ -40,8 +52,9 @@ export function geometryBuffers(device, gpuFoliage = false) {
     const size = Math.ceil(data.byteLength / 4) * 4
     if (!rec) {
       const usage = index ? GPUBufferUsage.INDEX : GPUBufferUsage.VERTEX
+      const extra = reserve.has(attr) ? reserve.get(attr) * attr.itemSize * 4 : 0
       rec = {
-        buffer: device.createBuffer({ size: Math.max(size, 4), usage: usage | GPUBufferUsage.COPY_DST }),
+        buffer: device.createBuffer({ size: Math.max(size, 4) + extra, usage: usage | GPUBufferUsage.COPY_DST }),
       }
       cache.set(attr, rec)
     }
@@ -143,6 +156,12 @@ export function geometryBuffers(device, gpuFoliage = false) {
       if (batch && attrs[i] === batch) batches.bind(pass, i, batch)
       else pass.setVertexBuffer(i, attrs[i] ? buffer(attrs[i]) : zero)
     }
+    if (mesh === selected?.mesh) {
+      selected.draw(pass)
+      stats.calls++
+      stats.gpuRockDraws++
+      return
+    }
     let calls = 1
     if (mesh.isBatchedMesh) calls = tiles.draw(pass, mesh, count)
     else if (index) {
@@ -162,7 +181,10 @@ export function geometryBuffers(device, gpuFoliage = false) {
     stats.calls += calls
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw, compact, upload: tiles.upload, batches, storageGeometry }
+  return {
+    layout, draw, compact, upload: tiles.upload, batches, storageGeometry, submitted,
+    springClusters: rock => springClusters(device, rock, reserve, buffer),
+  }
 }
 
 // Match the compiler's vec4 slots. One upload per submission, with a dynamic

@@ -8,7 +8,7 @@ import { blocks, crown, ledgeBack, ledgeHeight } from './falls-rock.js'
 
 // All the fractured blocks share a draw and triangle index for contact.
 // Every exposed end has its own split face and its own material coordinates.
-export function tufaGeometry() {
+export function tufaGeometry(strips = []) {
   const p = [], indices = [], uv = [], shade = []
   const { abs, min, max, sin, cos } = Math
   const paths = wetTracks()
@@ -40,6 +40,7 @@ export function tufaGeometry() {
     }
   }
   for (const b of blocks) {
+    // Retain source ranges before visibility sorts the draw indices.
     const seed = (b.seed * .618034) % 1
     for (let j = 0; j <= b.count; j++) {
       const s = b.sections[j]
@@ -57,6 +58,9 @@ export function tufaGeometry() {
       }
       write(s.back, b.base, .76)
       stride = p.length / 3 - first
+      if (j === 1) strips.push({
+        start: indices.length - 6 * (stride - 1), rows: b.count, cols: stride - 1, block: b,
+      })
       // Preserve the undercut when closing an exposed fracture plane.
       if (j === 0 || j === b.count) {
         const ends = []
@@ -108,11 +112,13 @@ export function tufaGeometry() {
     }
     stride = p.length / 3 - first
   }
+  strips.push({ start: indices.length - 112 * (stride - 1) * 6, rows: 112, cols: stride - 1 })
   return geometry(p, indices, uv, shade)
 }
 
 export function fallsGeology(env) {
-  const g = tufaGeometry()
+  const strips = []
+  const g = tufaGeometry(strips)
   const mesh = env.add(g, env.material('strata', ['DOUBLE', 'LIMESTONE', 'TUFA', 'LOCAL_COLOR']), true, true)
   mesh.name = 'Spring boulders'
   // Visibility tiles rewrite the draw indices as the camera turns.
@@ -120,6 +126,7 @@ export function fallsGeology(env) {
   const solid = new BufferGeometry()
   solid.setAttribute('position', g.attributes.position)
   solid.setIndex(g.index.clone())
+  env.springRock = { mesh, strips, source: solid.index.array, attributes: g.attributes }
   const shape = rockShape(solid, 0, 0, 0, 1, 0)
   const { min, max } = shape.bounds
   env.colliders.push({

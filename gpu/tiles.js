@@ -208,10 +208,10 @@ export function tileBatches(device) {
     })
     return record
   }
-  function compact(draws, begin) {
+  function compact(draws, begin, skip) {
     let pass
     for (const mesh of draws) {
-      if (!mesh.isBatchedMesh) continue
+      if (mesh === skip || !mesh.isBatchedMesh) continue
       const record = cache.get(mesh) ?? allocate(mesh)
       const runs = mesh._multiDrawCount
       if (runs < 2) continue

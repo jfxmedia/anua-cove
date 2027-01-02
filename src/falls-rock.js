@@ -116,7 +116,7 @@ export function crown(s, x) {
   return s.y + s.grade * run + .028 * run / (.033 + run) + joint
 }
 
-function face(b, s, y) {
+export function face(b, s, y) {
   const h = max(0, s.y - y), u = h / (s.y - b.base)
   const cleft = abs(sin(s.phase * 1.8 + h * 3.6))
   const plane = .115 * cleft + .029 * cos(5 * s.phase - 4 * h) +
