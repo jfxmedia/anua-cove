@@ -388,13 +388,15 @@ export function createView(
       } else stone.scale.copy(pebbleScale)
       stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
     }
-    updateAtmosphere(time, hour, flight || player)
+    const observer = flight || player
+    const frozen = !!flight && flight.paused !== false
+    updateAtmosphere(time, hour, observer)
     const wave = manualWave(time)
     u.bigWave.value.set(wave.origin, wave.amplitude)
     if (indirect.update(hour)) oldReflection = -10
     const beforeShore = prepared?.start ?? (benchmark ? performance.now() : 0)
     const priorShore = prepared?.previous ?? swash.last
-    if (!flight && !prepared) swash.update(time, hour, player)
+    if (!frozen && !prepared) swash.update(time, hour, player, false, null, null, observer)
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark
       ? benchmark.gpu?.sample(benchmark.elapsed, !!benchmark.island)
@@ -402,9 +404,9 @@ export function createView(
     const passWork = benchmark ? passWorkCounter(renderer.info.render) : null
     passWork?.mark('ripples')
     sample?.mark('ripples')
-    if (!flight) {
+    if (!frozen) {
       boat.update(time)
-      water.step(time, player, contacts)
+      water.step(time, player, contacts, observer)
       senses.step(time)
       grackle.step(time, player, hour)
       sanderlings.step(time, player, hour)
@@ -418,7 +420,7 @@ export function createView(
     let show
     if (flight) {
       // The skeleton is already posed, even when hidden in first person.
-      water.inspectFalls(time, flight, player)
+      if (frozen) water.inspectFalls(time, flight, player)
       camera.position.copy(flight)
       camera.rotation.set(flight.pitch, flight.yaw, 0, 'YXZ')
       if (camera.zoom !== 1) {
@@ -427,11 +429,14 @@ export function createView(
       }
       u.focus.value.w = 0
       show = camera.position.distanceToSquared(player) > 0.16
-      if (show && !avatar.actor.visible) avatar.actor.updateMatrixWorld(true)
-      avatar.actor.visible = show
-    } else {
+      if (frozen) {
+        if (show && !avatar.actor.visible) avatar.actor.updateMatrixWorld(true)
+        avatar.actor.visible = show
+      }
+    }
+    if (!frozen) {
       marks.draw(renderer, player, time, hour)
-      show = chase.update(player, time)
+      if (!flight) show = chase.update(player, time)
       avatar.update(player, time, show)
       grit.update(player, time)
       brush.step(avatar.body, time)
@@ -449,14 +454,12 @@ export function createView(
     const shoreStep = priorShore !== swash.last
     // Only stagger secondary passes on reduced presets. Full remains the
     // reference, including for players who chose Adaptive reflections.
-    const reducedAdaptive = adaptive && effects !== effectScales.full && !flight && !inspecting
+    const reducedAdaptive = adaptive && effects !== effectScales.full && !frozen && !inspecting
     const stagger = reducedAdaptive && shoreStep
     const phoneReuse = reducedAdaptive && projection.phoneEffects.value
-    const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
-    const observer = flight || player
-    // Use the unjittered eye. Free flight freezes simulation time; never
-    // leave a timed exchange half complete during inspection.
-    plane.update(camera, observer, time, !flight && u.mirrorDetail.value > 0)
+    const canSkip = adaptive && !frozen && !show && !pebble && oldReflection >= 0
+    // Only a paused inspection needs an immediate mirror exchange.
+    plane.update(camera, observer, time, !frozen && u.mirrorDetail.value > 0)
     if (plane.force) {
       receivers.reset()
       caustics.invalidate()
@@ -480,7 +483,7 @@ export function createView(
       !hidden &&
       u.mirrorDetail.value > 0 &&
       (plane.force ||
-        !!flight ||
+        frozen ||
         inspecting ||
         camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
         Math.abs(hour - lastHour) > 0.001 ||
@@ -498,7 +501,7 @@ export function createView(
           // next quiet slot. Otherwise two 30 Hz clocks can lock together.
           phoneReuse && oldReflection !== swash.last,
         ))
-    inspecting = !!flight
+    inspecting = frozen
     if (refresh) {
       reflectedActor = show
       // When out of range, retain the conservative default. The first

@@ -77,7 +77,7 @@ async function pageFor(touch) {
 
 try {
   const page = await pageFor(true)
-  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution', 'nextView', 'quickGI']
+  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution', 'nextView', 'quickGI', 'freeLook']
   const clamped = await page.evaluate(() => getComputedStyle(document.querySelector('#drop'), '::before').inset)
   assert.equal(clamped, '2.4px')
   for (const [width, height] of [[320, 480], [390, 844], [844, 390], [480, 320], [460, 250], [460, 200], [240, 400]]) {
@@ -88,13 +88,15 @@ try {
     for (const box of boxes) {
       assert(box.width >= 44 && box.height >= 44, JSON.stringify(box))
       assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + .01 && box.y + box.height <= height + .01)
-      assert(box.y >= gear.y + gear.height)
+      assert(box.y >= gear.y + gear.height, JSON.stringify({width, height, box, gear}))
       const overlaps = (a, b) => a.x < b.x + b.width && a.x + a.width > b.x &&
         a.y < b.y + b.height && a.y + a.height > b.y
       assert(!overlaps(box, stick))
       assert(!boxes.some(other => box !== other && overlaps(box, other)))
     }
-    const [drop, jump, run, view, upscale, next, gi] = boxes
+    const [drop, jump, run, view, upscale, next, gi, look] = boxes
+    assert.equal(look.x, run.x)
+    assert.equal(run.y - look.y - look.height, 8)
     assert(jump.x + jump.width <= run.x)
     assert.equal(jump.y, run.y)
     if (width > 265) {
@@ -104,9 +106,10 @@ try {
     assert(view.y + view.height <= run.y)
     if (height > 310) {
       assert.equal(view.x, upscale.x)
-      assert(view.y + view.height < upscale.y)
-      assert(upscale.y + upscale.height < next.y)
-      assert(next.y + next.height < gi.y)
+      assert(view.y + view.height <= upscale.y)
+      assert(upscale.y + upscale.height <= next.y)
+      if (gi.x === next.x) assert(next.y + next.height <= gi.y)
+      else assert(gi.x + gi.width <= next.x)
     } else {
       assert(view.x + view.width <= upscale.x)
       assert(upscale.x + upscale.width <= next.x)
@@ -134,6 +137,9 @@ try {
   const safeRun = await page.locator('#run').boundingBox()
   assert(safeGI.y + safeGI.height <= safeRun.y)
   assert(safeGI.x + safeGI.width <= safeRun.x)
+  const safeLook = await page.locator('#freeLook').boundingBox()
+  assert.equal(safeLook.x, safeRun.x)
+  assert(safeLook.y + safeLook.height < safeRun.y)
   await page.evaluate(() => {
     for (const name of ['--x', '--y', '--b']) document.body.style.removeProperty(name)
   })
@@ -271,6 +277,7 @@ try {
   assert(await desktop.locator('#quickActions').isHidden())
   assert(await desktop.locator('#quickView').isHidden())
   assert(await desktop.locator('#quickGI').isVisible())
+  assert(await desktop.locator('#freeLook').isVisible())
   await desktop.click('#nextView')
   await desktop.keyboard.press('n')
   await desktop.keyboard.press('Control+n')

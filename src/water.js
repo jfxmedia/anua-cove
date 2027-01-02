@@ -2321,8 +2321,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     if (!wall) wavelets.wake.collide(x, z, t, power, nx, nz)
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
-  function step(t, p, contacts) {
-    const crossing = surf.advance(p, wavelets.crest)
+  function step(t, p, contacts, eye = p) {
+    // Local detail follows the camera; keep physical contacts and wakes on the body.
+    const crossing = surf.advance(eye, wavelets.crest)
     params.currentBlend.value = swash.currentBlend(t)
     params.creekScale.value = flowFraction(t)
     upperMaterial.userData.rollers.advance(t)
@@ -2332,25 +2333,25 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake, simulate ? emitEntry : null)
     if (drops.length > count) drops.splice(0, drops.length - count)
-    if (simulate) breakers?.begin(t, p)
-    wash.step(t, p, simulate ? emit : null, onBreak, crossing)
+    if (simulate) breakers?.begin(t, eye)
+    wash.step(t, eye, simulate ? emit : null, onBreak, crossing)
     if (simulate) {
-      sheets.step(t, p, emit)
+      sheets.step(t, eye, emit)
       films.step()
-      front.step(t, p)
+      front.step(t, eye)
     }
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
-    cascade.step(t, p, simulate ? emit : null, haze, air, true)
-    jetFoam.step(t, p, simulate)
-    rafts.step(t, p)
+    cascade.step(t, eye, simulate ? emit : null, haze, air, true)
+    jetFoam.step(t, eye, simulate)
+    rafts.step(t, eye)
     if (simulate) {
       haze.step(t)
       air.step(t, p, wavelets.wake)
     }
     drifting.step(t, simulate, p)
     contacts?.step(t, p, wavelets.wake, simulate ? emit : null)
-    if (simulate) stepSpray(t, p)
-    wavelets.advance(t, p)
+    if (simulate) stepSpray(t, eye)
+    wavelets.advance(t, p, eye)
   }
   const bead = {}
   function received(d, X, y, Z, vy, age, t) {

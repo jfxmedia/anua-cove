@@ -30,6 +30,23 @@ const compare = (a, b) => {
   assert.deepEqual(a.image.data, b.image.data)
 }
 
+test('Free Look wakes a remote waterfall without sending the traveler into it', () => {
+  const remote = setup(), near = setup()
+  const body = at(40)
+  const eye = at(0)
+  remote.water.contactPose = () => assert.fail('camera requested body contacts')
+  remote.water.advance(1, body)
+  assert.equal(remote.steps, 0)
+  for (const t of [1.1, 1.15, 1.2]) {
+    remote.water.advance(t, body, false, eye)
+    near.water.advance(t, at(15))
+    compare(remote, near)
+  }
+  const last = remote.flow.tick
+  remote.water.advance(1.25, at(15), false, body)
+  assert(remote.flow.tick > last)
+})
+
 test('a 185.6 ms hitch and repeated slow draws match every single 60 Hz water step', () => {
   const a = setup(), b = setup()
   const player = at(15.9)

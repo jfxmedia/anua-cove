@@ -141,7 +141,8 @@ test('the lighting pass uses inverse projected extents at every zoom level witho
 test('all gameplay buttons are icon only and named for accessibility', async () => {
   const html = (await readFile('index.html', 'utf8')).split('<section id="panel"')[0]
   const buttons = [...html.matchAll(/<button\b([^>]+)>([\s\S]*?)<\/button>/g)]
-  assert.equal(buttons.length, 20)
+  assert.equal(buttons.length, 21)
+  assert.match(html, /id="freeLook"[^>]+aria-label="Free Look"[^>]+aria-keyshortcuts="O"[^>]+aria-pressed="false"/)
   assert.match(html, /id="nextView"[^>]+aria-keyshortcuts="N"/)
   assert.match(html, /id="gear"[^>]+aria-controls="quick" aria-expanded="false"/)
   assert.match(html, /id="quick"[^>]+ inert>/)
@@ -199,6 +200,23 @@ test('an install button requires a fresh browser offer and prompts only on a cli
   host.dispatchEvent(offer)
   host.dispatchEvent(new Event('appinstalled'))
   assert(button.hidden)
+})
+
+test('live and paused flight share the lens, dolly, tilt and movement without sharing clocks', () => {
+  const { p, camera, tick } = scene()
+  for (const third of [false, true]) {
+    p.third = third
+    tick()
+    const live = freeCamera(camera, third, true)
+    const still = freeCamera(camera, third)
+    assert.equal(live.paused, false)
+    assert.equal(still.paused, true)
+    for (const lens of [live, still]) {
+      lens.dolly = -0.7
+      lens.move({ forward: 1, side: -0.4, fast: true }, 0.3, 0.04)
+    }
+    for (const key of ['x', 'y', 'z', 'pitch', 'yaw']) assert.equal(live[key], still[key])
+  }
 })
 
 test('paused flight moves independently in 3D and leaves both follow views intact', () => {

@@ -141,11 +141,11 @@ export function coveSound(view, player, storage) {
       frozen = on
       sync()
     },
-    update(time, hour) {
+    update(time, hour, listener) {
       if (!active()) return
       try {
         scene ??= soundScene(view, player, bus, Math.random() * 4294967296)
-        scene.update(time, hour)
+        scene.update(time, hour, listener)
       } catch {
         unavailable()
       }

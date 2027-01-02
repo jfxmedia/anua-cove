@@ -859,25 +859,46 @@ async function main() {
     view.swash.basins?.flush()
     if (player.jump(time)) swimControls()
   }
-  function pause() {
-    if (!ready || benchmark || body.classList.contains('menu')) return
-    if (loaded.study.running) return
+  // A pause entered from Free Look borrows the same lens. Resume
+  // that lens in place; only the eye button returns to the traveler.
+  function changeCamera(look) {
+    if (!ready || benchmark || body.classList.contains('menu') || loaded.study.running) return
+    if (look && flight?.paused) return
     input.clear()
     showQuick(false)
-    if (flight) {
-      timeline.resume(hour, Date.now())
+    const wasPaused = !!flight?.paused
+    const cut = !flight || look || !flight.freeLook
+    if (!flight) {
+      flight = freeCamera(view.camera, player.third, look)
+      flight.colliders = player.colliders
+    } else if (cut) {
       flight = null
     } else {
+      flight.paused = !wasPaused
+      flight.dirty = true
+    }
+    const paused = !!flight?.paused
+    const live = !!flight && !paused
+    if (paused) {
       view.swash.creek.flush()
       view.swash.flushSurvey()
-      flight = freeCamera(view.camera, player.third)
     }
-    last = 0
-    frames.length = 0
-    view.resetHistory()
-    sound.freeze(!!flight)
-    body.classList.toggle('paused', !!flight)
+    if (wasPaused) timeline.resume(hour, Date.now())
+    if (paused !== wasPaused) {
+      sound.freeze(paused)
+      last = 0
+      frames.length = 0
+    }
+    manualEpoch++
+    if (cut) view.cameraCut()
+    else view.resetHistory()
+    body.classList.toggle('paused', paused)
+    body.classList.toggle('free-look', live)
+    $('freeLook').setAttribute('aria-pressed', String(live))
+    $('resume').setAttribute('aria-label', live ? 'Pause' : 'Resume')
   }
+  const pause = () => changeCamera(false)
+  const freeLook = () => changeCamera(true)
   $('resume').onclick = $('pause').onclick = pause
   const input = controls(
     canvas,
@@ -885,6 +906,7 @@ async function main() {
     {
       jump,
       pause,
+      freeLook,
       flight: () => flight,
       active: () => ready && !benchmark && !body.classList.contains('menu'),
       magnification: () => view.camera.zoom,
@@ -953,6 +975,7 @@ async function main() {
     swapView: toggleView,
     quickView: toggleView,
     nextView,
+    freeLook,
     quickResolution: () => {
       if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
       quickUpscale.toggle()
@@ -977,8 +1000,8 @@ async function main() {
   })
   function draw(run, autoSample, prepared) {
     if (run && prepared) prepared.end = performance.now()
-    view.render(player, time, hour, player.pebble, run, null, autoSample, prepared)
-    sound.update(time, hour)
+    view.render(player, time, hour, player.pebble, run, flight, autoSample, prepared)
+    sound.update(time, hour, flight)
     if (run) {
       const work = run.workload.at(-1)
       work.hud = !!prepared.hud
@@ -1013,6 +1036,13 @@ async function main() {
     if (!queued) requestAnimationFrame(tick)
     queued = true
   }
+  const idle = { forward: 0, side: 0, fast: false }
+  function movePlayer(dt) {
+    // The lens consumes the sticks, not the body. Finish jumps,
+    // current drift and in-flight throws with the usual physics.
+    if (flight) flight.move(input.read(), input.altitude(), Math.min(dt, 0.1))
+    player.move(flight ? idle : input.read(dt), dt, time)
+  }
   function tick(raf) {
     queued = false
     if (manual) return
@@ -1022,7 +1052,7 @@ async function main() {
     let autoSample
     if (resolutionMode === 'auto' || effects.value === 'auto') {
       // Walk measurements and study captures keep their starting resolution.
-      if (!ready || benchmark || flight || loaded.study.running || document.hidden) pauseAuto()
+      if (!ready || benchmark || flight?.paused || loaded.study.running || document.hidden) pauseAuto()
       else {
         trace.frame(ms)
         const before = scale.effects
@@ -1036,7 +1066,7 @@ async function main() {
         if (autoSample) trace.gpu(autoSample)
       }
     }
-    if (flight) {
+    if (flight?.paused) {
       if (flight.move(input.read(), input.altitude(), Math.min(ms / 1000, 0.1)))
         view.render(player, time, hour, player.pebble, null, flight)
       nextFrame()
@@ -1159,13 +1189,13 @@ async function main() {
       const dt = Math.min(maxFrameSeconds, ms * 0.001)
       time += dt
       weather(time, hour)
-      player.move(input.read(dt), dt, time)
+      movePlayer(dt)
     }
     swimControls()
     if (prepared && (view.swash.parallel || benchmark || view.swash.creek.cascade.fluid?.onGPU)) {
       prepared.start = benchmark ? performance.now() : 0
       let pending = view.swash.update(
-        time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null, prepared,
+        time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null, prepared, flight || player,
       )
       if (prepared.creek || prepared.falls) {
         const mesh = prepared.creek ?? prepared.falls.join()
@@ -1176,7 +1206,7 @@ async function main() {
         pending
           .then((valid) => {
             if (manual) return
-            if (valid && !flight && run === benchmark && epoch === manualEpoch) draw(run, autoSample, prepared)
+            if (valid && !flight?.paused && run === benchmark && epoch === manualEpoch) draw(run, autoSample, prepared)
             nextFrame()
           })
           .catch(showFailure)
@@ -1343,7 +1373,7 @@ async function main() {
         view.swash.basins?.flush()
         time += dt
         weather(time, hour)
-        player.move(input.read(dt), dt, time)
+        movePlayer(dt)
         swimControls()
         draw()
       },

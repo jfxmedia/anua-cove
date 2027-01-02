@@ -47,9 +47,10 @@ function upperCreek(p, lower, power, strength, sites) {
 }
 
 // The same interface drives the live context and the offline listening test.
-// Listener location follows the body through camera zoom. Immersion follows
+// Free Look moves the listener; normal zoom keeps it on the body. Immersion follows
 // the rendered eye, including the third-person boom crossing the surface.
-export function soundScene(view, p, bus, seed) {
+export function soundScene(view, player, bus, seed) {
+  let p = player
   const { swash, water, colliders, camera, grackle, riverBirds, canopyBirds } = view
   const rainRandom = rng(16111)
   const random = rng(seed),
@@ -275,7 +276,8 @@ export function soundScene(view, p, bus, seed) {
     }
   }
 
-  function update(t, hour) {
+  function update(t, hour, listener) {
+    p = listener || player
     const lastScan = scan
     const dt = t - scan
     if (dt >= 0 && dt < 0.059) return

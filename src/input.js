@@ -144,6 +144,11 @@ export function controls(canvas, player, actions, display) {
       return
     }
     if ((e.target.matches('input,select') && e.code !== 'KeyH') || e.repeat) return
+    if (e.code === 'KeyO' && actions.active()) {
+      e.preventDefault()
+      actions.freeLook()
+      return
+    }
     if (e.code === 'KeyP' && actions.active()) {
       e.preventDefault()
       actions.pause()
