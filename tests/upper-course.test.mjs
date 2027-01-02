@@ -1,3 +1,4 @@
+import { stageDrop } from '../src/upper-grade.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
@@ -17,7 +18,8 @@ test('a mostly narrow, continuously wet cut winds halfway from the brink to the 
   assert(fraction > .45 && fraction < .55)
   assert(source.s > 1.12 * length(source))
   const widths = course.map(p => 2 * p.width / .3048).sort((a, b) => a - b)
-  assert(widths[0] >= 3 && widths.at(-1) <= 8 && widths.at(-1) > 7)
+  assert(widths[0] >= 3 && widths.at(-1) <= 10 && widths.at(-1) > 9.9)
+  assert(widths.filter(w => w > 8).length < .09 * widths.length)
   assert(widths[Math.floor(widths.length * .5)] < 4.5)
   for (const [i, p] of course.entries()) {
     if (i) assert(p.level >= course[i - 1].level)
@@ -54,7 +56,8 @@ test('the surface has no folded bends, cracks between chunks or separate high-wa
       max = Math.max(max, stream.getZ(i))
       for (const time of [8.2, 200, 8.2]) {
         const level = field.level(p.getX(i), p.getZ(i), 0, time)
-        assert(Math.abs(level - p.getY(i) - stream.getZ(i) * flowFraction(time)) < .0001)
+        const supply = flowFraction(time)
+        assert(Math.abs(level - p.getY(i) + stageDrop(p.getY(i), supply) - stream.getZ(i) * supply) < .0001)
       }
     }
   }

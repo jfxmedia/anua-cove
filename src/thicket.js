@@ -203,7 +203,7 @@ export function thicketLayer(env, random) {
       const flags = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX']
       finish(env, understory, name ? name + ' leaves' : 'Understory and climbing leaves',
         'blade', flags, true, 23, reflect)
-      finish(env, sprouts, 'Forest seedlings', 'blade', flags, false, 13)
+      finish(env, sprouts, name ? name + ' seedlings' : 'Forest seedlings', 'blade', flags, false, 13)
       const flex = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX']
       finish(env, palms, 'Understory palms', 'parlor', flex, true, 27)
       finish(env, stems, (name ?? 'Sapling') + ' stems', 'blade', [...flex, 'STALK'], false)
@@ -211,7 +211,7 @@ export function thicketLayer(env, random) {
   }
 }
 
-export function thicket(env, hosts, shoots, climbers = []) {
+export function thicket(env, hosts, shoots, climbers = [], options) {
   const random = rng(482102)
   const { blade, pivot, site, stem, finish: finishLayer } = thicketLayer(env, random)
   const ropes = batch()
@@ -315,7 +315,7 @@ export function thicket(env, hosts, shoots, climbers = []) {
     },
     wood: (points, radius, color, taper) => cord(ropes, points, radius, color, null, taper),
   })
-  finishLayer()
+  finishLayer(options)
   finish(env, ropes, 'Woody lianas', 'bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])
   if (climbers.length) {
     const vines = batch()

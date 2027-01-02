@@ -43,9 +43,9 @@ swellTest('outer surf arrives from sea to land at the exposed shores of the cove
 })
 const stations = [
   [0, 64.83, 0, -1],
-  [42.54, 20, -1, 0],
+  [45, -17.9, 0, 1],
   [-41.41, 20, 1, 0],
-  [30, -21.59, 0, 1],
+  [30, -21.73, 0, 1],
   [-29, -25.68, 0, 1],
   [18, -12.91, 0, 1],
   [-18, -8.94, 0, 1],
@@ -101,9 +101,9 @@ function makeShore(fast) {
   return s
 }
 
-swellTest('an observer on the east berm sees the break, run-up and draining sheet', () => {
+swellTest('an observer on the new headland sees the break, run-up and draining sheet', () => {
   const s = makeShore(true)
-  const player = { x: 39.2, z: 20 }
+  const player = { x: 45, z: -14.6 }
   const { model } = s.roaming
   let incoming = 0,
     outgoing = 0,
@@ -111,12 +111,12 @@ swellTest('an observer on the east berm sees the break, run-up and draining shee
     runup = 0
   for (let frame = 0; frame < 150; frame++) {
     s.update(frame / 30, 12, player)
-    const edge = s.roaming.index(42.54, player.z)
-    const sand = s.roaming.index(41.5, player.z)
+    const edge = s.roaming.index(player.x, -17.9)
+    const sand = s.roaming.index(player.x, -17.3)
     assert.equal(s.roaming.weight[edge], 1)
     if (model.depth[edge] > 0.01) {
-      incoming = Math.max(incoming, -model.u[edge])
-      outgoing = Math.max(outgoing, model.u[edge])
+      incoming = Math.max(incoming, model.v[edge])
+      outgoing = Math.max(outgoing, -model.v[edge])
       foam = Math.max(foam, model.c[edge])
     }
     runup = Math.max(runup, model.depth[sand])
@@ -163,9 +163,9 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
     [0, 1],
     [0, 64.83],
     [0, 64.83],
-    [42.54, 20],
-    [42.54, 20.5],
-    [42.54, 20],
+    [45, -17.9],
+    [45.5, -17.9],
+    [45, -17.9],
     [18, -12.91],
     [-41.41, 20],
     [0, 1],
@@ -229,7 +229,7 @@ swellTest(
       const t = 8 + j / 10
       if (j === 2) sendWave(t - 2)
       s.update(t, 12, { x, z })
-      assert.equal(s.local(x, z), b)
+      assert.ok(s.local(x, z) === b, `no surf grid at ${x},${z}`)
       const levels = b.bulkHeights(t).slice(0, b.mouth.length)
       const batch = b.bulkWaves(t)
       for (let k = 0; k < levels.length; k++) {
@@ -368,11 +368,11 @@ swellTest('sleeping shores retain the latest foam across odd and even buffer swa
 swellTest('only missed survey intervals drain sleeping cove and outer foam before transport', () => {
   const s = makeShore(true)
   s.setParticles(false)
-  const both = { x: 31.9, z: 5 }
+  const both = { x: 31.9, z: -14 }
   const west = { x: -5, z: 0 }
-  const east = { x: 32.2, z: 5 }
+  const east = { x: 32.2, z: -14 }
   const home = surveyIndex(-5.67, -2.02, s.w, 2)
-  const outer = surveyIndex(42.54, 20, s.w, 2)
+  const outer = surveyIndex(45, -17.9, s.w, 2)
   const at = (time, player) => s.update(time, 8.5, player)
   const drain = (x, dt) => Math.fround(x * Math.exp(-dt / 1.17))
   assert(s.advected[home] && s.advected[outer])

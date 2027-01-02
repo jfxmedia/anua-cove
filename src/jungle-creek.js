@@ -99,6 +99,7 @@ export function creekAt(x, z) {
     p.air = flow.air
     p.foam = flow.foam
     p.swirl = flow.swirl
+    p.hydraulicDepth = flow.hydraulicDepth ?? p.centerDepth
     return p
   }
   if (z < 14 || z > 30 || x < 1) return null
@@ -211,7 +212,19 @@ export function creekBed(x, z, h) {
   const { level, bank, depth } = c
   // Erosion steepens the outer bank and leaves a low inside bar.
   const turn = c.s == null ? 0 : ramp(0, 3, c.s) * Math.tanh(7 * c.bend * Math.sign(c.side))
-  const wall = .34 + .058 * sin(x + z * .4) - .13 * turn
+  let wall = .34 + .058 * sin(x + z * .4) - .13 * turn
+  if (c.s > 3 && bank > .23) {
+    // A depositional bench gives way to a steeper vegetated riser on
+    // the inside. Bedrock noses project further out on the opposite
+    // side, alternating with recesses along the same cut bank.
+    const bar = ramp(.05, .85, turn) * (1 - ramp(.04, .19, c.slope))
+    const lip = .74 + .42 * c.width + .22 * sin(.81 * c.s)
+    const shelf = bar * (ramp(lip - .2, lip + .61, bank) - .45)
+    const ledge = ramp(.05, .82, -turn) * ramp(.2, .84, bank)
+    const ribs = .52 * sin(2.05 * x - .91 * z) + .48 * sin(.69 * x + 1.51 * z)
+    const change = .23 * shelf + .19 * ledge + (.069 + .092 * ledge) * ribs
+    wall = max(.11, wall + change * ramp(.23, .85, bank) * ramp(3, 8, c.s))
+  }
   const y = level - depth + creekGravel(x, z, c) + max(0, bank) * wall
   const run = x - falls.x
   const bed = mix(h, y, bedWeight(bank, z))

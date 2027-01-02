@@ -62,8 +62,11 @@ export function upperStones({ meshes, colliders, material, batch, flush, floorPa
     const p = stationAt(s)
     const id = tumble() < .5 ? 'upper-worn' : 'upper-round'
     const box = meshes[id].boundingBox
-    const height = (top - floor(x, z) + .63 * r) / (box.max.y - box.min.y)
-    place(id, p, x, top - box.max.y * height, z, 2.5 * r, height, tumble() * 2 * PI)
+    const span = top - floor(x, z) + .63 * r
+    const height = span / (box.max.y - box.min.y)
+    // A low crown cuts a smaller circle than the belly of the block.
+    const shoulder = max(0, .23 - (top - p.level) / span)
+    place(id, p, x, top - box.max.y * height, z, (2.5 + 2 * shoulder) * r, height, tumble() * 2 * PI)
   }
 
   // Exposed bedding on the outside of a turn forces the channel around
@@ -83,8 +86,11 @@ export function upperStones({ meshes, colliders, material, batch, flush, floorPa
       const site = upperAt(x, z)
       if (!site || site.bank < .3 * size || (nearestTrail(x, z)?.distance ?? 6) < 1.12 + .55 * size) continue
       const height = size * (.38 + random() * .52)
+      const skew = .33 * (random() - .5)
+      // A low gravel bar interrupts the outcrop at the upper ford.
+      if (site.side > 0 && abs(site.s - 171.7) < 1.65) continue
       place(i % 2 ? 'upper-bed' : 'upper-ledge', site, x, floor(x, z), z, size, height,
-        strike + .33 * (random() - .5))
+        strike + skew)
     }
   }
 
