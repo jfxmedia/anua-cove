@@ -82,6 +82,10 @@ float lipLift(float depth,float air,float rise,float lip){
 `
 
 export const filmShapeGLSL = `
+// The projected shadow ends with the local transported film.
+float filmRange(vec2 delta){
+ return 1.-smoothstep(10.,16.,length(delta));
+}
 // The visible foam and the shadow ray must agree on which side of
 // the advancing face carries the old film.
 float advancingFace(float depth,vec2 slope,vec2 pulse){

@@ -252,7 +252,6 @@ float distanceToEye(vec2 uv){
 }
 ${undersideGLSL}
 ${swashFrontGLSL}
-${filmShadeGLSL}
 ${beachPathsGLSL}
 // Blend the samples, never the coordinates. Each path restarts only
 // while hidden. The outer sea and stream retain their own flow clocks.
@@ -265,6 +264,7 @@ vec3 filmAt(vec2 p,vec2 v,float rate,float scale,float seed,vec4 paths,float pha
  return film;
 }
 ${bubblePatchGLSL}
+${filmShadeGLSL}
 // Only foamy pixels near the player read this sparse pair of rotations.
 // Their shorter radius measures how much of the original pattern is
 // still coherent after stretching, overlap and drainage.
@@ -402,7 +402,7 @@ void main(){
  }
  // Keep moving breakers in the distance. Only local foam history and
  // advection fade before the sector stops ticking.
- float live=1.-smoothstep(10.,16.,length(p-cameraPosition.xz));
+ float live=filmRange(p-cameraPosition.xz);
  history.g*=live;
 
  vec3 flow=mix(vec3(.502,.502,1.),rockField.rgb,validFlow);
@@ -1778,17 +1778,12 @@ void main(){
  // Seat the water against the bed before laying the floating film over it.
  float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
  sheet=max(sheet,min(1.,toe.z+toe.w));
- float floatingWall=webWeight*exposure*(1.-inflow*(1.-density));
- float wallAlpha=seatedWall(foam,thickness,floatingWall,sheet);
- float rimAlpha=min(1.,fringe)*min(1.,foamAmount);
- if(waterDepth<.036){
-   float seat=smoothstep(.0001,.0018,toeColumn);
-   wallAlpha*=seat;
-   rimAlpha*=seat;
- }
- vec2 opacity=capOpacity(wallAlpha,rimAlpha,webWeight,windowCover);
- wallAlpha=opacity.x;
- rimAlpha=opacity.y;
+ // Burial already removed submerged air before filmPacking. Keep the
+ // remaining walls independent of the incoming rim until capOpacity.
+ float rim=min(1.,fringe)*min(1.,foamAmount);
+ float seat=waterDepth<.036?smoothstep(.0001,.0018,toeColumn):1.;
+ vec2 opacity=seatedFoam(foam,rim,thickness,webWeight,sheet,seat,windowCover);
+ float wallAlpha=opacity.x,rimAlpha=opacity.y;
  // Reuse the actual visible coverage and slope across the whole sea,
  // including wakes and pool foam. Leave reflections and glints intact.
  float cover=max(pocketAlpha,mix(max(wallAlpha,rimAlpha),rimAlpha+(1.-rimAlpha)*wallAlpha,webWeight));
