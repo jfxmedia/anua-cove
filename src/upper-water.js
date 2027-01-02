@@ -17,6 +17,7 @@ import { cornerGLSL, meshGLSL } from './water-layers.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { riverBedGLSL, streamLensGLSL } from './upper-optics.js'
 import { wakeSample } from './wake-field.js'
+import { streamRollers } from './stream-rollers.js'
 
 // Separate narrow strips follow the survey in metres. The existing atlas
 // encodes only the first eight vertical metres and ends just past the falls.
@@ -58,7 +59,10 @@ export function upperGrid(firstRow, lastRow) {
       // Integer part stores the triangle corner. The hydraulic depth
       // is bounded below 1 m and fits in the fraction, saving a buffer.
       const corner = (i + 3 - j % 3) % 3
-      profile.set([c.foam, c.air, travel[j], corner + c.hydraulicDepth], 4 * k)
+      // Replace the reference-stage roller with the current jump.
+      const roll = c.roller ?? 0
+      profile.set([Math.max(0, c.foam - .66 * roll), Math.max(0, c.air - .52 * roll),
+        travel[j], corner + c.hydraulicDepth], 4 * k)
       if (i && j > firstRow) {
         indices.set([k - columns - 1, k - columns, k - 1, k - 1, k - columns, k], index)
         index += 6
@@ -70,6 +74,7 @@ export function upperGrid(firstRow, lastRow) {
   grid.setAttribute('channel', new T.BufferAttribute(channel, 4))
   grid.setAttribute('stream', new T.BufferAttribute(flow, 4))
   grid.setAttribute('section', new T.BufferAttribute(profile, 4))
+  grid.setAttribute('turn', new T.BufferAttribute(new Float32Array(count * 4), 4))
   grid.setIndex(new T.BufferAttribute(indices, 1))
   grid.computeBoundingSphere()
   grid.boundingSphere.radius += .16
@@ -82,7 +87,7 @@ ${creekGLSL}
 ${upperStageGLSL}
 ${rapidHeaveGLSL}
 uniform float t;
-attribute vec4 stream,section,channel;
+attribute vec4 stream,section,channel,turn;
 varying vec3 pos;
 varying vec4 current,white,weather,reach;
 void main(){
@@ -95,14 +100,17 @@ void main(){
  float wet=smoothstep(.004,.067,column);
  float speed=upperSpeed(fract(section.w),drop,creekScale);
  float supply=speed*mix(.32,1.,smoothstep(.16,.86,creekScale));
- float breaking=section.y*supply;
+ float breaking=min(1.,section.y*supply+.69*turn.z);
  reach=vec4(channel.xy,channel.z*speed,channel.w);
  // The crest follows the cross-section travel time. In the lee the
  // pressure varies with the rotating wake instead of the incoming jet.
  float advance=smoothstep(-.01,.15,-dot(stream.xy,channel.xy)/max(.0001,length(channel.xy)));
  float heave=breaking*advance*rapidHeave(section.z,speed,t);
  float pulse=.006*abs(reach.z)*sin(4.18*(section.z+t)+reach.z);
- float chop=wet*(heave+pulse);
+ // The existing grade supplies the rise. Roll the thin aerated crest
+ // back toward the incoming shallow tongue and shade the moving face.
+ float curl=turn.z*min(.037,.23*column)*(.73+.27*sin(17.4*section.z-8.7*t));
+ float chop=wet*(heave+pulse+curl);
  if(pos.x<17.101){
    // The first row shares the animated shelf height and wet mask.
    // Its third stream component stores the sampled bed at that vertex.
@@ -111,8 +119,9 @@ void main(){
    pos.y=level*(1.-smoothstep(107.,230.,length(pos.xz-cameraPosition.xz)))+
          wave.z*smoothstep(.006,mix(.084,.031,lift),level-stream.z);
  }else pos.y+=stream.z*creekScale+wave.z*wet+chop-drop;
- current=vec4(stream.xy*speed+wake.xy*wet,column,section.z);
- white=vec4(section.x*supply,breaking,wave.xy*wet);
+ current=vec4(stream.xy*speed+(wake.xy+turn.xy)*wet,column,section.z);
+ float foam=min(1.,section.x*supply+.56*turn.z+.82*turn.w);
+ white=vec4(foam,breaking,wave.xy*wet);
  float canopy=max(waterShelter(pos).x,forestClimate(pos.xz).r*.92);
  weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,max(wake.z,wake.w))*wet,wet);
  cloudBeam=cloudLight(pos);
@@ -302,11 +311,14 @@ export function upperWater(scene, params) {
     uniforms: params, defines: seaDefines(params),
     vertexShader: upperVertex, fragmentShader: upperFragment,
   })
+  const grids = []
   for (let i = 0; i < rows; i += chunk) {
     const mesh = new T.Mesh(upperGrid(i, Math.min(rows, i + chunk)), material)
+    grids.push(mesh.geometry)
     mesh.name = 'Upper creek'
     mesh.userData.flowSurface = true
     scene.add(mesh)
   }
+  material.userData.rollers = streamRollers(grids, start, spacing, columns, chunk)
   return material
 }

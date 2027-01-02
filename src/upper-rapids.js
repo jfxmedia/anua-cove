@@ -220,6 +220,7 @@ export function rapidField(stones, logs = []) {
     const onset = ramp(.44, 1.04, speed) * ramp(.39, 1.08, fr) * ramp(.012, .057, p.depth)
     const riffle = ramp(.08, .36, p.slope) * ramp(.84, 1.58, fr)
     const roller = (rollers[i] + (rollers[j] - rollers[i]) * (t - i)) * ramp(.18, .86, shape)
+    out.roller = roller
     out.lift = min(.078, .56 * p.depth, speed * speed / (2 * gravity)) * max(-.55, min(1, out.lift))
     out.air = min(1, onset * (out.air + .36 * riffle) + .52 * roller)
     out.foam = min(1, onset * (out.foam + .24 * riffle) + .66 * roller)

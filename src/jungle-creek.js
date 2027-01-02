@@ -98,6 +98,7 @@ export function creekAt(x, z) {
     p.lift = flow.lift
     p.air = flow.air
     p.foam = flow.foam
+    p.roller = flow.roller
     p.swirl = flow.swirl
     p.hydraulicDepth = flow.hydraulicDepth ?? p.centerDepth
     return p
