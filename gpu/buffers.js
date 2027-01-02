@@ -228,8 +228,11 @@ export function parameters(device) {
       const offset = base + slot * 4
       const value = builtins[name] ?? mesh.material.uniforms[name]?.value
       if (value == null) throw Error('Missing island uniform ' + name)
-      if (count > 1) for (let j = 0; j < count; j++) value[j].toArray(data, offset + j * 4)
-      else if (value.toArray) value.toArray(data, offset)
+      if (count > 1) {
+        // The compiler reserves four vec4 slots for each mat4, also in arrays.
+        const stride = value[0].isMatrix4 ? 16 : 4
+        for (let j = 0; j < count; j++) value[j].toArray(data, offset + j * stride)
+      } else if (value.toArray) value.toArray(data, offset)
       else if (typeof value === 'object') data.set(value, offset)
       else data[offset] = value
     }

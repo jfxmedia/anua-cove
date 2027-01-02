@@ -308,6 +308,11 @@ async function verifyIsland() {
     const river = view.riverBirds
     river.reset()
     anua.frame(5.12, 6.67, 3.055, -0.296, 2.22, 8.5)
+    // Check the live planting and the same frame that draws the creek.
+    // The pair can be airborne or hidden among the leaves on this visit.
+    const pair = view.todies.birds
+    if (pair.length !== 2 || pair.some(b => !b.active || !b.site || !Number.isFinite(b.x + b.y + b.z)))
+      throw Error('Missing flycatcher or streamside support')
     const king = river.birds[0]
     const start = Math.hypot(king.x - player.x, king.z - player.z)
     let t = 2.22

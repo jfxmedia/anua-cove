@@ -7,6 +7,7 @@ import { createGhostCrabs } from './ghost-crabs.js'
 import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
 import { canopySites } from './canopy-sites.js'
+import { createTodies } from './todies.js'
 import { createCanopyBirds } from './canopy-birds.js'
 import { jetty } from './jetty.js'
 import { createSeabirds } from './seabirds.js'
@@ -201,13 +202,14 @@ export function createView(
   const ghostCrabs = createGhostCrabs(world, u, swash, grackle.habitat, env.floorPatches)
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const canopyBirds = createCanopyBirds(world, u, env.canopy)
+  const todies = createTodies(world, u, env, grackle.habitat, swash)
   const seabirds = createSeabirds(world, u, posts, swash, diagnostic.get('start') === 'pilings')
-  const senses = birdSenses({ grackle, sanderlings, riverBirds, canopyBirds, seabirds }, u, (a, b, t) => {
+  const senses = birdSenses({ grackle, sanderlings, riverBirds, canopyBirds, todies, seabirds }, u, (a, b, t) => {
     if (a.group === grackle) return canSee(a.bird, b, t, 0.06)
-    const sand = a.group === sanderlings
-    const eye = { x: a.x, y: a.y + (sand ? 0.13 : 0.12), z: a.z }
-    const bill = { x: b.x, y: b.y + (sand ? 0.025 : 0.06), z: b.z }
-    return clearLine(grackle.habitat, eye, bill, t) &&
+    const sand = a.group === sanderlings, small = a.group === todies
+    const eye = { x: a.x, y: a.y + (small ? 0.04 : sand ? 0.13 : 0.12), z: a.z }
+    const bill = { x: b.x, y: b.y + (small ? 0.035 : sand ? 0.025 : 0.06), z: b.z }
+    return clearLine(grackle.habitat, eye, bill, t) && (!small || todies.visible(eye, bill, t)) &&
       (a.group !== canopyBirds || canopyBirds.visible(eye, bill))
   })
   const shadows = sunShadows(world, u, compact)
@@ -403,6 +405,7 @@ export function createView(
       ghostCrabs.step(time, player, hour)
       riverBirds.step(time, player, hour)
       canopyBirds.step(time, player, hour)
+      todies.step(time, player, hour)
       seabirds.step(time, player, hour)
     }
     const afterEffects = benchmark ? performance.now() : 0
@@ -707,6 +710,7 @@ export function createView(
     ghostCrabs.reset()
     riverBirds.reset()
     canopyBirds.reset()
+    todies.reset()
     seabirds.reset()
     grit.reset()
     marks.reset()
@@ -752,6 +756,7 @@ export function createView(
     ghostCrabs,
     riverBirds,
     canopyBirds,
+    todies,
     seabirds,
     shadows,
     colliders,
