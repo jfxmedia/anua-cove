@@ -778,12 +778,15 @@ ${groundShader}
     float refuge=(1.-scour)*smoothstep(.10,.58,fissure);
     // One tile spans 128 mm. The wider read follows the creases and
     // offsets the colony margins independently of the leaf repeat.
-    float clump=mossSwatch(local*1.51+block+.16*field.xyx,weight).g;
+    float clump=mossSwatch(local*vec3(1.05,.78,1.05)+block+.16*field.xyx,weight).g;
     vec3 shoot=mossSwatch(local/.128+block+vec3(.09,-.12,.11)*clump,weight);
     float moss=mossCover(local,geometric.y,path,cleft,restDepth,sat(roomLight.r),
                          clump+.25*fleck,shoot.r);
     float tips=sat(.95*shoot.b+.43*shoot.g-.13);
-    float pile=sat(.55*clump+.26*shoot.g+.48*shoot.r-.11);
+    // Resolve the cushion at walking distance, even after individual
+    // sprays are smaller than a pixel. Keep this profile fixed in rain.
+    float crownRise=smoothstep(.29,.86,clump);
+    float pile=sat(.41*crownRise+.22*shoot.g+.54*shoot.r-.065);
     float algae=.72*smoothstep(.02,.32,fleck+.36*retained)*retained*refuge;
    #endif
    subsurface=smoothstep(.003,.066,depth);
@@ -848,7 +851,10 @@ ${groundShader}
     // mirror film. Keep the bare stone's glaze visible through openings.
     float soakedMat=smoothstep(.17,.97,wet);
     base=mix(base,mossColor(pile,tips,soakedMat),moss);
-    ao=mix(ao,.63+.33*pile,moss);
+    // Wet, spread leaves occlude the lower layers more than curled dry
+    // ones. Open tips still see sky; preserve the cleft's own shading.
+    float poreLight=mix(.56-.19*soakedMat,.99,sat(.76*pile+.35*tips));
+    ao=mix(ao,poreLight*(1.-.23*cleft),moss);
     film*=1.-moss*(.87-.39*tips);
     vec3 reliefSlope=surfaceSlope(geometric,ridges+.00083*pores*closeGrain);
     vec3 stone=geometric-.74*reliefSlope+(.53+.52*closeGrain)*mineral;
@@ -859,7 +865,10 @@ ${groundShader}
     n=normalize(mix(stone,glazeN,film));
     float broken=sat(.69*pit+.52*fissure-.58*pores*closeGrain-.29*rivulet);
     rough=mix(rough,.15+.19*broken+.105*(1.-closeGrain),mistCoat*film);
-    vec3 tufts=surfaceSlope(geometric,.0036*shoot.g+.00062*shoot.r);
+    // Broad mounds beneath the finer tuft relief. Feather height at
+    // gaps, not only its final normal, so the flanks face outwards.
+    float matHeight=.010*crownRise*moss+.0036*shoot.g+.00062*shoot.r;
+    vec3 tufts=surfaceSlope(geometric,matHeight);
     n=normalize(mix(n,geometric-.46*reliefSlope-.86*tufts,moss));
     rough=mix(rough,mix(.89,.55-.14*tips,soakedMat),moss);
    #endif
