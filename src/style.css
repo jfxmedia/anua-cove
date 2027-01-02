@@ -141,16 +141,21 @@ body:not(.touch) :is(#bigWave, #pause, #resume),
   letter-spacing: 0.09em;
   text-shadow: 0 1px 3px #200, 0 0 5px #0009;
 }
-body:not(.paused) :is(#paused, #altitude, #resume),
-.paused header > :not(#resume),
+body:not(.paused) #paused,
+body:not(.paused, .free-look) :is(#altitude, #resume),
+.paused #resume svg:last-child,
+.free-look #resume svg:first-child,
+:is(.paused, .free-look) header > :not(#resume, #telemetry),
+.free-look #hud > :not(header, #lookSlot, #altitude, #joystick),
+.paused #telemetry,
 .paused #hud > :not(header, #paused, #altitude, #joystick) {
   display: none !important;
 }
-.paused #hud {
+:is(.paused, .free-look) #hud {
   background: none;
   opacity: 1;
 }
-.paused #hud button {
+:is(.paused, .free-look) #hud button {
   pointer-events: auto;
 }
 .touch #paused {
@@ -319,6 +324,19 @@ svg {
   right: calc(var(--x) + 2px);
   gap: clamp(0px, calc((100cqw - 2 * var(--x) - 268px) / 2), 8px);
 }
+#lookSlot {
+  display: flex;
+  right: calc(var(--x) + 2px);
+  bottom: calc(var(--b) + 52px);
+}
+.free-look #altitude {
+  right: calc(var(--x) + 2px);
+  gap: 8px;
+}
+.free-look #altitude button {
+  width: 44px;
+  height: 44px;
+}
 #quickControls {
   display: flex;
   top: calc(var(--y) + 56px);
@@ -337,26 +355,24 @@ body:not(.touch) #quickControls button:not(#nextView, #quickGI) {
     gap: 3px;
   }
   #quickActions #drop {
-    grid-column: 1 / -1;
-    justify-self: end;
+    grid-column: 1;
+    grid-row: 1;
+  }
+  #quickActions :is(#jump, #run) {
+    grid-row: 2;
   }
 }
 /* Leave room for the bottom actions and cutouts. Wrap toward the left
    when extra safe-area insets leave less than four targets of height. */
 .touch #quickControls {
-  --actions: 44px;
-  --room: calc(100cqh - var(--y) - 56px - var(--b) - var(--actions) - 6px);
+  --room: calc(100cqh - var(--y) - 56px - var(--b) - 96px - 6px);
   max-height: var(--room);
   flex-wrap: wrap-reverse;
   row-gap: clamp(0px, (var(--room) - 176px) / 3, 8px);
 }
-@container (max-width: 265px) {
-  .touch #quickControls {
-    --actions: 91px;
-  }
-}
 @container (max-height: 310px) {
   .touch #quickControls {
+    max-height: none;
     flex-direction: row;
     gap: 4px;
   }
@@ -364,7 +380,12 @@ body:not(.touch) #quickControls button:not(#nextView, #quickGI) {
     visibility: hidden;
   }
 }
-:is(#quickActions, #quickControls) button {
+@container (max-height: 225px) {
+  .touch #quickControls {
+    right: calc(var(--x) + 54px);
+  }
+}
+:is(#quickActions, #quickControls, #lookSlot) button {
   position: relative;
   flex: none;
   width: 44px;
@@ -375,7 +396,7 @@ body:not(.touch) #quickControls button:not(#nextView, #quickGI) {
   backdrop-filter: none;
   -webkit-touch-callout: none;
 }
-:is(#quickActions, #quickControls) button::before {
+:is(#quickActions, #quickControls, #lookSlot) button::before {
   content: '';
   position: absolute;
   inset: 2.4px;
@@ -384,17 +405,17 @@ body:not(.touch) #quickControls button:not(#nextView, #quickGI) {
   background: #0e201fb8;
   pointer-events: none;
 }
-:is(#quickActions, #quickControls) button[aria-pressed='true']::before {
+:is(#quickActions, #quickControls, #lookSlot) button[aria-pressed='true']::before {
   background: var(--mint);
 }
-:is(#quickActions, #quickControls) button[aria-pressed='true'] {
+:is(#quickActions, #quickControls, #lookSlot) button[aria-pressed='true'] {
   color: #0b322a;
 }
-:is(#quickActions, #quickControls) button:disabled:not([aria-busy='true']) {
+:is(#quickActions, #quickControls, #lookSlot) button:disabled:not([aria-busy='true']) {
   opacity: 0.4;
   cursor: default;
 }
-:is(#quickActions, #quickControls) svg {
+:is(#quickActions, #quickControls, #lookSlot) svg {
   position: relative;
   width: 20px;
   height: 20px;

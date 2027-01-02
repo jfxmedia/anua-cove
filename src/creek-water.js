@@ -424,14 +424,16 @@ export function creekWater(atlas, seed) {
     return promise
   }
 
-  function advance(t, player, overlap = false) {
+  function advance(t, player, overlap = false, eye = player) {
     flush()
     if (!player) return
     const tick = floor(t / dt + 1e-6)
     // A seek invalidates the archive as well as the live pressure forecast.
     // Normal slow frames can be longer than the eight-tick startup history.
     if (tick < previousTick || tick - previousTick > maxLiveTicks) reset()
-    const range = Math.hypot(player.x - pool.x, player.z - pool.z)
+    // Free Look can wake the falls, but only the traveler displaces water.
+    const bodyRange = Math.hypot(player.x - pool.x, player.z - pool.z)
+    const range = eye === player ? bodyRange : min(bodyRange, Math.hypot(eye.x - pool.x, eye.z - pool.z))
     const closing = previousRange - range
     const elapsed = tick - previousTick
     previousRange = range

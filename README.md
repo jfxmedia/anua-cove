@@ -174,7 +174,8 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
 | Cycle through Cove → Falls → Mid-trail → Summit → Cove | N or the map pin | Tap the map pin below the resolution button |
 | Pause and fly the camera, or resume play | P | Tap the gear and then Pause. Tap Play to resume. |
-| Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
+| Free Look without stopping the world or sound | O or the plain eye, again to return | Tap the eye above Run. Tap again to return. Pause and Play keep your flying viewpoint. |
+| Fly while paused or in Free Look | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
 | Climb a reachable ledge | Keep walking forward | Keep pushing the stick forward |
 | Jump, grab a trunk or reach for a ledge from rest | Space | Tap the up arrow |

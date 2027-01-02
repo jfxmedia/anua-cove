@@ -49,7 +49,7 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
   return safe
 }
 // Keep the inspector separate from both the Walker and the damped follow rig.
-export function freeCamera(camera, third) {
+export function freeCamera(camera, third, freeLook = false) {
   const { x, y, z } = camera.position
   const yaw = camera.rotation.y
   const back = third ? 0 : 2.2
@@ -59,6 +59,9 @@ export function freeCamera(camera, third) {
     z: z + back * Math.cos(yaw),
     yaw,
     pitch: third ? camera.rotation.x : -0.4,
+    freeLook,
+    paused: !freeLook,
+    effort: 0,
     dolly: 0,
     dirty: true,
     move({ forward, side, fast }, lift, dt) {

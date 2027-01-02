@@ -414,20 +414,20 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     }
     if (!first) stats.steps++
   }
-  function advance(time, player) {
+  function advance(time, player, eye = player) {
     if (time === frameTime) return
     if (time < frameTime) reset()
-    atFalls = plunge && player && activeCascade(swash.creek.cascade, player)
+    atFalls = plunge && eye && activeCascade(swash.creek.cascade, eye)
     wake.follow(player, time)
     // Scroll by whole cells only on solver ticks. The old state is read
     // at its original world coordinates, including across a page crossing.
-    if (player && (clock === null || clock + dt <= time + 1e-7)) {
+    if (eye && (clock === null || clock + dt <= time + 1e-7)) {
       const origin = u.rippleOrigin.value
       // Anchor only the cove. Inland the entire feeder and plunge pool
       // must stay clear of the absorbing edge from the opposite bank.
-      const beach = player.z >= -8 && player.z <= 0.5
-      const x = beach && Math.abs(player.x) < 10 ? -16 : Math.round(player.x / 4) * 4 - 16
-      const z = beach ? -11 : Math.round(player.z / 2) * 2 - 7
+      const beach = eye.z >= -8 && eye.z <= 0.5
+      const x = beach && Math.abs(eye.x) < 10 ? -16 : Math.round(eye.x / 4) * 4 - 16
+      const z = beach ? -11 : Math.round(eye.z / 2) * 2 - 7
       uniforms.shift.value.set((x - origin.x) * ppm, (z - origin.y) * ppm)
       origin.set(x, z)
     }

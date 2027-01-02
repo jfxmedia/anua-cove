@@ -454,7 +454,7 @@ export class Swash {
       if (survey.started) profile.worker = survey.packet ? 'completed' : 'fallback'
     }
   }
-  update(time, hour = 9.7, player = null, background = false, profile = null, frame = null) {
+  update(time, hour = 9.7, player = null, background = false, profile = null, frame = null, eye = player) {
     // Also cover manual stepping and switching out of the interactive loop.
     // A slow worker may span several fast display frames. Keep advancing
     // the local water. Never queue a second survey or wait to draw.
@@ -479,21 +479,21 @@ export class Swash {
     this.pending = null
     if (time < this.last) this.reset()
     // The plunge pool has its own clock above the fixed coastal grids.
-    const finishing = this.creek?.advance(time, player, !!frame)
+    const finishing = this.creek?.advance(time, player, !!frame, eye)
     const asleep = this.inland
     const wasAtFalls = this.atFalls
     const fixedSleeping = !this.sectors.cove
-    this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
+    this.inland = this.pages > 1 && !!eye && eye.z >= (asleep ? 26 : 28)
     // The plunge pool has its own 60 Hz solve. At the bend even the
     // nearest corner of the fixed sand grid is over 16 m away. Keep the
     // lower stream moving, but park the western beach and its survey as
     // on the ridge. Wake before reaching the creek/stream overlap.
     if (!this.survey) {
       const margin = wasAtFalls ? .75 : 0
-      this.atFalls = this.pages > 1 && !!player && !!this.creek &&
-        player.x >= 9.5 - margin && player.x <= 19 + margin &&
-        player.z >= 20.5 - margin && player.z <= 27 + margin
-      this.sectors.select(player, this.inland || this.atFalls)
+      this.atFalls = this.pages > 1 && !!eye && !!this.creek &&
+        eye.x >= 9.5 - margin && eye.x <= 19 + margin &&
+        eye.z >= 20.5 - margin && eye.z <= 27 + margin
+      this.sectors.select(eye, this.inland || this.atFalls)
     }
     // Without the beach work there is little to overlap. A late mesh
     // reply otherwise costs a timer plus a second build on the same
@@ -504,11 +504,11 @@ export class Swash {
     if (finishing) {
       frame.creek = finishing.then(valid => {
         if (!valid || !overlap) return valid
-        frame.falls = this.startFalls?.(time, player)
+        frame.falls = this.startFalls?.(time, eye)
         return frame.falls?.join() ?? true
       })
-    } else if (overlap && frame) frame.falls = this.startFalls?.(time, player)
-    const moved = this.window?.advance(player, time)
+    } else if (overlap && frame) frame.falls = this.startFalls?.(time, eye)
+    const moved = this.window?.advance(eye, time)
     const windowEnd = profile ? performance.now() : 0
     if (moved) this.writeWindow(hour)
     const windowPacked = profile ? performance.now() : 0
