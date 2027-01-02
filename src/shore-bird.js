@@ -15,7 +15,7 @@ import { breakAway, pathBlocked } from './bird-clearance.js'
 import { indexObstacles, nearby } from './collisions.js'
 import { canopyIndex } from './grackle-canopy.js'
 import { observePeer, peerClear } from './grackle-social.js'
-import { canSee, observeWalker, inspectFruit } from './grackle-sight.js'
+import { canSee, observeWalker, inspectFruit, inspectGrips } from './grackle-sight.js'
 import { initialHour } from './day.js'
 import { settleBeat } from './grackle-landing.js'
 import { activity, disturbance, landingRoom } from './grackle-day.js'
@@ -97,6 +97,7 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     if (best) perches.push(best)
   }
   if (!expanded) return { bed, surface, clearGround, perches }
+  const discoverable = []
   return {
     bed,
     surface,
@@ -104,7 +105,8 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     blocked,
     spring: expanded.spring,
     canopy: expanded.canopy?.length ? canopyIndex(expanded.canopy) : null,
-    perches: rangePerches(perches, blocked, bed),
+    perches: rangePerches(perches, blocked, bed, discoverable),
+    discoverable,
     patches: rangePatches(clearGround, bed, blocked, branches, true),
     range: rangeRadius,
     largeAnimals: new Set(),
@@ -174,6 +176,9 @@ export class ShoreBird {
     this.visitors = []
     this.sightings = new Map()
     this.crop = new Map()
+    this.grips = new Map()
+    this.gripCursor = 7 * (this.profile?.id ?? 0)
+    this.scanGripsAt = null
     this.inspectAt = this.retryAt = -Infinity
     this.nextRoute = this.exit = null
     this.missedRoutes = 0
@@ -333,6 +338,7 @@ export class ShoreBird {
       if (to.type !== 'sand') this.visits.set(to, this.time ?? 0)
       return false
     }
+    flight.landingRisk = this.senses?.risk?.(to.x, to.y, to.z) ?? 0
     // Blend out the current stance even if startled in mid-strike.
     flight.dip = this.state === 'peck' ? clamp(-this.headPitch / 0.78) ** 2 : 0
     flight.display = this.display
@@ -765,17 +771,26 @@ export class ShoreBird {
       return
     if (f.refused && t < f.checkAfter) return
     f.checkAfter = t + 0.12
-    if (
+    const safe =
       !blocked &&
       !intercept &&
       !lowPass(this, f, this.age, Math.min(this.age + 0.76, f.duration)) &&
       (left > 1.35 ||
         (landingRoom(this, f.to, player, left + 0.3, -0.35) >= 0 &&
           this.level(f.to.x, f.to.z, t) <= f.to.y + 0.006))
-    )
-      return
+    // A newly heard flush beside the destination warrants a single
+    // search for a quieter landing. Never displace a physical avoidance.
+    const risk = this.senses?.risk
+    if (safe) {
+      if (!this.senses?.warning || !risk) return
+      const danger = risk(f.to.x, f.to.y, f.to.z)
+      if (danger < 0.32 || danger < (f.landingRisk ?? 0) + 0.2) return
+      f.landingRisk = danger
+    }
+    const quieter = (site) => !safe || risk(site.x, site.y, site.z) < f.landingRisk - 0.18
     let redirect
     for (const { site } of destinations(this, player, t, 'divert').slice(0, 4)) {
+      if (!quieter(site)) continue
       redirect = planFlight(this, site, player, true)
       if (redirect) break
     }
@@ -793,6 +808,7 @@ export class ShoreBird {
         redirect = planFlight(this, back, player, true)
       if (!redirect)
         for (const { site } of destinations(this, player, t, 'escape').slice(0, 4)) {
+          if (!quieter(site)) continue
           redirect = planFlight(this, site, player, true)
           if (redirect) break
         }
@@ -810,7 +826,7 @@ export class ShoreBird {
     if (!redirect) return
     redirect.refuge = back
     this.intent = 'escape'
-    if (!blocked) {
+    if (!blocked && !safe) {
       this.lastScare = t
       this.scare = f.to
     }
@@ -825,7 +841,15 @@ export class ShoreBird {
     waterNeeds(this, dt)
     vocalize(this, t)
     const player = observeWalker(this, walker, t)
-    if (this.habitat.canopy && !this.night && t >= this.inspectAt) inspectFruit(this, t)
+    if (this.habitat.canopy && !this.night) {
+      if (t >= this.inspectAt) inspectFruit(this, t)
+      // Spread the five residents' sight checks across simulation ticks.
+      this.scanGripsAt ??= t + (this.profile?.id ?? 0) * 0.075
+      if (t >= this.scanGripsAt) {
+        inspectGrips(this, t)
+        this.scanGripsAt = t + 0.38
+      }
+    }
     this.age += dt
     this.sinceLanding += dt
     if (!this.flight && this.landing) settleBeat(this, dt)
@@ -850,7 +874,7 @@ export class ShoreBird {
     // A nearby flush raises vigilance, including a brief waking watch,
     // but doesn't supply a hidden player's location or relay the alarm.
     this.alarm = Math.max(clamp(this.alarm + social.alert), 0.38 * (this.senses?.alarm ?? 0))
-    this.look(dt, player, threat, social.look)
+    this.look(dt, player, threat, social.look ?? this.senses?.warning)
     if (this.state === 'flight') {
       const f = this.flight
       // A sighting can be stale or the strongest threat may be another

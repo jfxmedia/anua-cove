@@ -162,7 +162,7 @@ function approach(p, blocked, crowns) {
   return (p.fruit ? 5 : 0) + room + span + 0.25 * (p.y - c.y) - Math.abs(p.slope) - p.shade
 }
 
-export function rangePerches(perches, blocked, bed) {
+export function rangePerches(perches, blocked, bed, discoverable) {
   const shadeAt = canopy(perches)
   const crowns = new Set(perches.filter((p) => p.crown).map((p) => p.crown))
   const trees = new Map()
@@ -191,6 +191,11 @@ export function rangePerches(perches, blocked, bed) {
         Math.hypot(p.x - best.site.x, p.z - best.site.z) > (p.type === 'palm' ? 2.5 : 0.55),
     )
     if (second) chosen.push(second.site)
+    // Preserve the small set of familiar anchors used for starting and
+    // roosting. The remaining sound ribs can be found by individual birds.
+    if (discoverable)
+      for (const { site } of others)
+        if (site !== second?.site && site.type === 'palm' && site.sample) discoverable.push(site)
   }
   // One high lookout per talus pile, so dense clumps do not dominate.
   for (const p of rocks.sort((a, b) => b.y - a.y)) {

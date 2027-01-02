@@ -3,6 +3,7 @@ import { angle, heading, distance } from './grackle-flight.js'
 import { crossesPlayer } from './bird-clearance.js'
 import { intercepted, pullUp } from './river-flight.js'
 import { clearLine } from './grackle-sight.js'
+import { fishingDepth, fishingView } from './river-overlook.js'
 import { riverCall, callGape } from './river-calls.js'
 
 const { abs, sin, cos, hypot, min, max } = Math
@@ -22,9 +23,8 @@ function sight(b, hunt, habitat, t) {
     if (d < 0.37 || d > 1.92) continue
     const yaw = abs(angle(b.site.yaw, heading(b, f)))
     if (yaw > 1.29) continue
-    const level = hunt.level(f.x, f.z, t)
-    const depth = level - f.y
-    if (depth < 0.01 || depth > 0.092 || level - habitat.surface(f.x, f.z) < 0.106) continue
+    const depth = fishingDepth(f, hunt, habitat, t, true)
+    if (depth == null) continue
     const cost = depth * 12 + 0.28 * yaw + 0.4 * abs(d - 1.02) + 0.7 * hypot(f.vx, f.vz)
     // A fish can be close in plan view but hidden behind a rock lip.
     if (cost < score && clearLine(habitat, { x: b.x, y: b.y + 0.08, z: b.z }, f, t)) {
@@ -147,6 +147,7 @@ export function kingfisher(sites, habitat) {
     }
     const seekRest = hunt.dusk || t < quietUntil || t < fedUntil
     const memory = b.senses?.food
+    const overlooks = !seekRest && !rising && !wary && fishingView(b, hunt, habitat, t)
     const options = []
     for (const site of sites) {
       if (hunt.dusk && !alarm && !rising && !site.refuge) continue
@@ -164,11 +165,14 @@ export function kingfisher(sites, habitat) {
       // A known fishing fork is a promising search area, not remote
       // knowledge of whether the unseen shoal is still feeding there.
       const food = !site.refuge && site.tx != null
+      const view = overlooks && !site.refuge && overlooks(site)
+      const risk = b.senses?.risk?.(site.x, site.y, site.z) ?? 0
       const cost = abs(span - (alarm ? 10 : 6)) * 0.22 + recent * 0.12 +
         (exposed ? 10 : 0) + (span < 2.2 ? 3 : 0)
       const familiar = !seekRest && memory ? memory.strength * max(0, 1 - distance(site, memory) / 4) : 0
       const value = 1.4 * familiar + (seekRest ? (site.refuge ? 4.5 : 0) : (food ? 3.8 : 0)) +
-        (alarm ? min(room, 13) * 0.47 : 0) + (screened ? 4 : 0) + random() * 3.5 - cost
+        (alarm ? min(room, 13) * 0.47 : 0) + (screened ? 4 : 0) + random() * 3.5 - cost +
+        (view ? 3.6 : 0) - 5 * risk
       options.push({ site, value })
     }
     options.sort((a, b) => b.value - a.value)

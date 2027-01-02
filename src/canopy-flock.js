@@ -47,6 +47,9 @@ function crops(sites) {
 }
 
 function watch(b, site, t, lull) {
+  // Blue-gray Tanagers inspect foliage in short sequences of branch hops
+  // (Snow & Snow 1971, p. 303). Only shorten an uninterrupted search.
+  const searching = b.site && b.flight?.hop && !b.carry && t >= b.avoidUntil && t >= b.fedUntil
   if (site.tree !== b.site?.tree) {
     if (b.site) b.trees.set(b.site.tree, t)
     b.arrived = t
@@ -54,11 +57,13 @@ function watch(b, site, t, lull) {
   if (site !== b.site) b.hunted = false
   b.site = site
   b.visited.set(site, t)
+  const pause = searching ? 0.62 + 1.7 * b.rand()
+    : b.small ? 2.6 + 5.7 * b.rand() : 16 + 30 * b.rand()
   Object.assign(b, {
     x: site.x, y: site.y, z: site.z, yaw: site.yaw, pitch: 0, bank: 0,
     feed: 0, air: 0, open: 0, flight: null, insect: null, landed: t,
     scan: t, state: b.carry ? 'handle' : 'watch', aim: 0, bite: 0,
-    next: t + (1 + 1.24 * lull) * (b.small ? 2.6 + 5.7 * b.rand() : 16 + 30 * b.rand()),
+    next: t + (1 + 1.24 * lull) * pause,
   })
 }
 
@@ -130,7 +135,8 @@ function transfer(b, mate, t, player, habitat, crop, escape, roost = false, urge
     const separation = gap(site, neighbor)
     const fresh = !cautious && t > b.fedUntil && crop.ripeness(site, t) >= 0.76
     const shared = fresh && b.cue && b.cue.site.tree === site.tree
-    const hop = b.small && b.site.twig && site.twig === b.site.twig
+    const hop = b.small && b.site.twig && site.twig === b.site.twig && span < 0.65 &&
+      abs(b.y - site.y) < 0.28
     // A whole fruiting crown is one feeding stop. A fig tree has many
     // adjacent grips and would otherwise win almost every new choice.
     const sameTree = b.site.tree === site.tree
@@ -145,7 +151,8 @@ function transfer(b, mate, t, player, habitat, crop, escape, roost = false, urge
     const feeding = cautious || roost || t < b.fedUntil ? 0 :
       (available - 1) * 3 + (food ? 3 * food.strength * smooth(10, 1, gap(site, food)) * available : 0)
     const shelter = (roost ? 12 : 5 * wind) * site.cover - 0.09 * wind * span
-    const score = feeding + shelter - 5 * crowd + (escape ? min(18, room) * 0.45 : -spacing) - cost +
+    const risk = b.senses?.risk?.(site.x, site.y, site.z) ?? 0
+    const score = feeding + shelter - 8 * risk - 5 * crowd + (escape ? min(18, room) * 0.45 : -spacing) - cost +
       (cautious ? 4.2 : b.small ? -0.5 : 2.0) * site.cover + (shared ? 4.5 : 0) +
       (fresh ? b.small ? 2.5 : 1.25 : 0) + (hop && !cautious ? 3.6 : 0) -
       (retreat ? 9 : 0) - 11 * depleted + 4.7 * b.rand()
@@ -156,6 +163,8 @@ function transfer(b, mate, t, player, habitat, crop, escape, roost = false, urge
   if (urgent && !b.reserved?.(b.site) && gap(b.site, neighbor) > 0.48 &&
       gap(b.site, mate) > 0.43 && gap(b.site, player) > 1.3) options.push({ site: b.site })
   for (const { site } of options) {
+    // Also check the endpoint. A short hop can have no interior probe.
+    if (!habitat.clear(site.x, site.y, site.z, 0.12)) continue
     const flight = excursion(b, site, t, habitat, mate, player)
     if (!flight) continue
     b.flight = flight
@@ -173,8 +182,11 @@ function transfer(b, mate, t, player, habitat, crop, escape, roost = false, urge
 
 function scan(b, t, dt) {
   if (b.cue && (b.cue.until < t || t < b.avoidUntil)) b.cue = null
-  if (b.cue) {
-    const p = b.cue.site
+  // Turn toward the bird that flushed, without inferring where a hidden
+  // walker is or broadcasting a second warning.
+  const warning = t - b.alarmAt > 3 && b.senses?.warning
+  if (warning || b.cue) {
+    const p = warning || b.cue.site
     b.targetLook = clamp(angle(b.yaw, heading(b, p)), -1.17, 1.17)
     b.targetNod = clamp(Math.atan2(b.y - p.y, distance(b, p)), -0.54, 0.8)
     b.scan = t
@@ -203,15 +215,22 @@ export function canopyFlock(habitat) {
   const birds = Array.from({ length: 2 * stands.length }, (_, id) => ({
     id, small: id % 4 < 2, female: !!(id % 2), species: id % 4 < 2 ? 'tanager' : 'trogon',
   }))
-  // Keep shared branch tables out of bird snapshots.
-  for (const b of birds) Object.defineProperty(b, 'sites', { value: stands[b.id >> 1] })
+  // Preserve seeded starts. The two western pairs can later use the
+  // same woodland footholds, while the trogons still avoid scrub.
+  const routes = stands.map((sites, i) => {
+    const extra = habitat.grips?.[i === 0 ? 'tanager' : i === 1 ? 'trogon' : 'lowland']
+    return extra?.length ? sites.concat(extra) : sites
+  })
+  for (const b of birds) Object.defineProperty(b, 'sites', { value: routes[b.id >> 1] })
   // Both lowland pairs share the same grips. Reserve a landing even
   // before the other bird is close enough to register as crowding.
   for (const bird of birds.slice(4)) {
     bird.reserved = site => {
       for (let i = 4; i < birds.length; i++) {
         const other = birds[i]
-        if (other !== bird && (other.flight?.to ?? other.site) === site) return true
+        if (other === bird) continue
+        const grip = other.flight?.to ?? other.site
+        if (grip === site || gap(grip, site) < 0.48) return true
       }
       return false
     }
@@ -236,7 +255,8 @@ export function canopyFlock(habitat) {
       })
       // Independent of viewpoint. Start the second bird of each pair on
       // another support within answering distance, never on the first.
-      const sites = b.id < 6 ? b.sites : b.sites.filter(site => site !== birds[4].site &&
+      const stand = stands[b.id >> 1]
+      const sites = b.id < 6 ? stand : stand.filter(site => site !== birds[4].site &&
         site !== birds[5].site)
       const mate = b.female && birds[b.id - 1]
       const choices = mate ? sites.filter(p => gap(p, mate) > (b.small ? 1.1 : 9)
