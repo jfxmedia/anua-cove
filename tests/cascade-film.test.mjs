@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cascadeFlow, rate, rows } from '../src/cascade.js'
 import { cascadeFilm } from '../src/cascade-film.js'
+import { cascadeFluid } from '../src/cascade-fluid.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { fallsGeology } from '../src/falls-geology.js'
-import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
+import { ledgeFront, ledgeHeight, ledgeWall } from '../src/falls-rock.js'
 import { discharge, falls, landing } from '../src/jungle-creek.js'
 
 const flat = () => falls.y, ignore = () => {}
@@ -78,6 +79,51 @@ test('slower water wraps around the same edge and a starved groove drains to the
   })
   assert(Math.abs(slow + fast - out) < 1e-12)
   assert(film.channels.every(c => !c.points.length && !c.pending))
+})
+
+test('only connected runoff primes the next sheet at a wet corner', () => {
+  const film = cascadeFilm(rate)
+  const z = falls.z, x = ledgeFront(1, z)
+  function feed() {
+    const p = { volume: .00015, rough: .38, load: .65 }
+    film.feed(p, 1, x, z, 1, .2)
+    return .00015 - p.volume
+  }
+  const dry = feed()
+  assert.equal(feed(), dry, 'simultaneous arrivals do not prime one another')
+  film.step(0, flat, [], ignore)
+  const [p] = film.channels.flatMap(c => c.points)
+  assert(Math.abs(p.volume - 2 * dry) < 1e-16)
+  p.wall = false
+  assert.equal(feed(), dry, 'a detached thread cannot wet the lip')
+  p.wall = true
+  const wet = feed()
+  assert(wet > 1.2 * dry && wet < .31 * .00015)
+  let out = 0
+  for (let i = 1; i <= rate; i++) film.step(i, flat, [], q => {
+    if (q.stage === 2) out += q.volume
+  })
+  assert(Math.abs(out - (3 * dry + wet)) < 1e-12)
+  assert.equal(feed(), dry, 'the outlet recovers as the last water leaves')
+})
+
+test('a passing jet and the attached lip exchange equal impulses before the wall reaction', () => {
+  const z = falls.z, edge = ledgeFront(1, z), lip = ledgeHeight(1, edge, z)
+  function pair(drop, separation) {
+    const y = lip - drop, x = ledgeWall(1, y, z) - .004
+    const film = { x, y, z, vx: 0, vy: -.7, vz: 0, stage: 1, wall: true, volume: .000012 }
+    const jet = { x: x - separation, y, z, vx: 0, vy: -.7, vz: .5 }
+    const volume = .00016
+    const row = () => [{ stage: 2, live: jet, volume }]
+    const fluid = cascadeFluid(rate, 2, row, { channels: [{ points: [film] }] })
+    fluid.solve(0)
+    assert(Math.abs(film.volume * film.vx + volume * jet.vx) < 1e-12)
+    assert(Math.abs(film.volume * film.vz + volume * (jet.vz - .5)) < 1e-12)
+    return film.vz
+  }
+  assert(pair(.02, .045) > .001)
+  assert.equal(pair(.02, .16), 0)
+  assert.equal(pair(.15, .045), 0, 'the wall below the lip keeps its own thin-film solve')
 })
 
 test('film follows both rock meshes, splits into free drops and reaches new receivers without creating water', () => {

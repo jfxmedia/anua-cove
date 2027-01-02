@@ -3,6 +3,7 @@ import test from 'node:test'
 import { Box3, Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three'
 import { meetingDrift } from '../src/beach-flow.js'
 import { breakingFront } from '../src/breaking-front.js'
+import { createPressure } from '../src/particle-pressure.js'
 import { TidePool } from '../src/tide-pool.js'
 import { viewVolume } from '../src/visibility.js'
 import { sandBounds } from '../src/wave-layout.js'
@@ -40,7 +41,7 @@ function beach(compact = false, uniforms = {}, basin = 'sand') {
     pool.waterline.set(depth)
     front.step(1 + age, eye)
     front.cull()
-    return (pool.roller.front.layer?.end ?? 0) / 3
+    return (pool.roller.front?.layer?.end ?? 0) / 3
   }
   return { pool, mesh, face, draw, i, w, front, shore }
 }
@@ -48,6 +49,149 @@ function beach(compact = false, uniforms = {}, basin = 'sand') {
 function enclosedFlume(compact = false) {
   return beach(compact, {}, 'pool')
 }
+
+test('successive breaking fronts share a fixed water clock across draw rates and particle settings', () => {
+  function replay(hz, surge, enabled = true) {
+    const { pool, front, draw, i, w } = beach()
+    const { model, roller } = pool
+    const { liquid } = roller.front
+    const { depth, u, v, c } = model
+    front.setEnabled(enabled)
+    pool.boundary = () => {}
+    if (surge) for (let j = 0; j < model.n; j++) {
+      const incoming = Math.floor(j / w) < Math.floor(i / w)
+      depth[j] = incoming ? .083 : .05
+      v[j] = incoming ? .7 : -.35
+    }
+    pool.previousDepth.set(depth)
+    for (let k = 1; k <= hz / 10; k++) {
+      pool.advance(1 + k / hz)
+      draw(k / hz)
+    }
+    pool.dispose()
+    return { body: [depth, u, v, c], relief: roller.relief, stats: liquid.stats }
+  }
+  assert.equal(replay(30, false).stats.released, 0)
+  const wave = replay(30, true)
+  assert(wave.stats.compressed > 0 && wave.stats.returned > 0)
+  assert.deepEqual(wave, replay(60, true))
+  const disabled = replay(30, true, false)
+  assert.equal(disabled.stats.released, 0)
+  assert.deepEqual(wave.body, disabled.body)
+})
+
+test('the compressed lip spreads in 3D and only redistributes the visible water', () => {
+  for (const compact of [false, true]) {
+    const { pool, face, i, w } = beach(compact)
+    const { roller, model, bounds, dx } = pool
+    const { liquid } = roller.front
+    face(i)
+    roller.feed(pool, i, 1)
+    const { layer } = roller.front
+    const x = bounds.left + (i % w + .5) * dx, z = bounds.south + (Math.floor(i / w) + .5) * dx
+    model.depth.fill(.1)
+    pool.previousDepth.set(model.depth)
+    model.v.fill(0)
+    for (let j = 0; j < 4; j++) {
+      layer.xyz.set([x + (j & 1 ? .009 : -.009), .1, z + (j & 2 ? .009 : -.009)], 3 * j)
+      layer.velocity.set([.7, .94, 0], 3 * j)
+    }
+    liquid.release(pool, layer)
+    assert.equal(layer.end, 0)
+    const before = [model.depth, model.u, model.v, model.c].map(a => a.slice())
+    pool.time += 1 / 30
+    liquid.advance(pool)
+    assert.equal(liquid.count, 4)
+    assert(liquid.stats.compressed > 0)
+    const v = layer.velocity
+    assert(v[0] < v[3] && v[2] < v[8])
+    for (const [k, expected] of [.7, .94 - 9.81 / 30, 0].entries())
+      assert(Math.abs((v[k] + v[k + 3] + v[k + 6] + v[k + 9]) / 4 - expected) < 1e-6)
+    roller.shape(pool)
+    let lift = 0, cut = 0
+    for (let j = 0; j < roller.relief.length; j += 4) {
+      cut += roller.relief[j]
+      lift += roller.relief[j + 1]
+    }
+    assert(lift > 0 && lift === cut)
+    const first = roller.relief.slice()
+    roller.shape(pool)
+    assert.deepEqual(roller.relief, first)
+    assert.deepEqual([model.depth, model.u, model.v, model.c], before)
+    roller.front.reset()
+    roller.shape(pool)
+    assert.equal(liquid.count, 0)
+    assert(!roller.relief.some(Boolean))
+    pool.dispose()
+  }
+})
+
+test('a diagonal rock or dry seam interrupts crest pressure even before either parcel crosses a cell', () => {
+  const { pool, face, i, w } = beach()
+  const { roller, model, bounds, dx } = pool
+  const { liquid } = roller.front
+  const native = liquid.pressure, js = createPressure(native.capacity, false)
+  function pair(sx, sz, block, pressure) {
+    liquid.pressure = pressure
+    roller.front.reset()
+    face(i)
+    roller.feed(pool, i, 1)
+    const { layer } = roller.front
+    const x = bounds.left + (i % w + .5 + sx / 2) * dx
+    const z = bounds.south + (Math.floor(i / w) + .5 + sz / 2) * dx
+    model.depth.fill(.1)
+    pool.solid.fill(0)
+    if (block === 'rock') pool.solid[i + sx] = 1
+    if (block === 'dry') model.depth[i + sz * w] = 0
+    pool.previousDepth.set(model.depth)
+    layer.count = 2
+    for (const j of [0, 1]) {
+      const d = j ? .008 : -.008
+      layer.xyz.set([x + d * sx, .1, z + d * sz], 3 * j)
+      layer.velocity.set([0, 1, 0], 3 * j)
+    }
+    liquid.release(pool, layer)
+    pool.time += 1 / 30
+    liquid.advance(pool)
+    assert.equal(liquid.count, 2)
+    return layer.velocity.slice(0, 6)
+  }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const block of ['rock', 'dry', 'open']) {
+    const motion = pair(sx, sz, block, native)
+    assert.deepEqual(motion, pair(sx, sz, block, js))
+    assert.equal(Math.hypot(motion[0], motion[2]) > 0, block === 'open')
+  }
+  pool.dispose()
+})
+
+test('a rising surface catches a descending crest once, even just before a draw boundary', () => {
+  const { pool, face, mesh, draw, i } = beach()
+  face(i)
+  pool.roller.feed(pool, i, 1)
+  const { layer, liquid } = pool.roller.front
+  pool.model.depth.fill(.06)
+  pool.model.v.fill(-.25)
+  pool.previousDepth.set(pool.model.depth)
+  layer.count = 1
+  layer.xyz[1] = .105
+  layer.velocity.set([0, -.65, .9])
+  liquid.release(pool, layer)
+  pool.model.depth.fill(.09)
+  pool.time += 1 / 30
+  liquid.advance(pool)
+  assert.equal(liquid.count, 0)
+  assert.equal(liquid.stats.returned, 1)
+  draw(1 / 30 - 1e-10)
+  assert.equal(mesh.geometry.instanceCount, 1)
+  pool.time += 1 / 30
+  liquid.advance(pool)
+  draw(2 / 30)
+  assert.equal(liquid.stats.returned, 1)
+  assert.equal(mesh.geometry.instanceCount, 1)
+  draw(.3)
+  assert.equal(mesh.geometry.instanceCount, 0)
+  pool.dispose()
+})
 
 test('fixed and roaming beaches keep airborne parcels out of the draw even without culling', () => {
   for (const basin of ['sand', 'roaming']) {
