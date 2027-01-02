@@ -1,5 +1,5 @@
 import { Group } from 'three'
-import { birdBatches } from './bird-batches.js'
+import { perchingDraw } from './perching-draw.js'
 import { sanderlingPlumage } from './sanderling-plumage.js'
 import { todyModel, poseTody } from './tody-model.js'
 import { todySites, todySights } from './tody-sites.js'
@@ -16,9 +16,8 @@ export function createTodies(world, u, env, habitat, swash) {
   const calls = todyCalls(birds)
   const group = new Group()
   const body = sanderlingPlumage(u, false, true)
-  const wing = sanderlingPlumage(u, true, true)
   const rigs = birds.map(b => todyModel(group, body, b))
-  const batches = birdBatches(world, rigs, body, wing, 'Tody-flycatcher', [0, -0.024])
+  const batches = perchingDraw(world, rigs, u, 'Tody-flycatcher', [0, -0.024])
   const xs = sites.map(s => s.x), zs = sites.map(s => s.z)
   const left = Math.min(...xs) - 55, right = Math.max(...xs) + 55
   const near = Math.min(...zs) - 55, far = Math.max(...zs) + 55

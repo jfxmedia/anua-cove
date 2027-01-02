@@ -36,8 +36,11 @@ The [flight solver](../src/tody-flight.js) checks the curved route and
 moving destination, including a walker's predicted motion. This keeps
 the existing support and alarm logic in one simulation. General
 [steering examples](https://github.com/Mugen87/yuka/blob/master/examples/steering/obstacleAvoidance/index.html)
-would still need the grip and landing checks. The pair shares the existing
-[instanced bird draws](../src/bird-batches.js) and their
+would still need the grip and landing checks. The pair and the three larger creek birds each use a
+[single articulated draw](../src/perching-draw.js) per pass. As in
+[WebGPU's skinned mesh sample](https://webgpu.github.io/webgpu-samples/samples/skinnedMesh/),
+vertices refer to joint transforms. Each rigid feather panel uses a single
+joint and keeps its folded shape. The full rig supplies the
 [updated bounds](https://threejs.org/docs/pages/InstancedMesh.html).
 
 [Livezey's Panama field key](https://www.researchgate.net/publication/312143260_An_Approach_to_Identifying_Bird_Songs_A_Key_to_more_than_300_Songs_in_the_Pipeline_Road_Area_Soberania_National_Park_Panama)
