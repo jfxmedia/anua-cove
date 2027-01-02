@@ -65,6 +65,12 @@ function current(solids, p, side, depth, out) {
     open *= 1 - block * ramp(1.06, .84, r)
     along *= (1 + (tip * c * c - d * d) * dipole) * (1 - 1.17 * lee)
     across -= (1 + tip) * c * d * dipole
+    // The faster shoulder feeds the slower lane, not necessarily the
+    // centre of the stone. Keep convergence active past the dipole, up
+    // to the recovery crest. Include it when limiting the section speed.
+    const offset = b.axis ? c : c - b.drift * ramp(1, 3.6, d)
+    const merge = b.axis ? 0 : b.jet * ramp(1.3, 2.45, d) * ramp(b.join + .91, b.join, d)
+    across -= .42 * merge * offset * ramp(1.77, .55, abs(offset))
     if (out.integrating) continue
     // A pair of short return currents closes behind the pressure shadow.
     // Positive rotation is from +X toward +Z in the horizontal plane.
@@ -83,7 +89,21 @@ function current(solids, p, side, depth, out) {
     // as the separated streams rejoin and the entrained air drains out.
     const strand = ramp(-.4, .8, d) * ramp(5, 1, d) *
       ramp(.38 + .046 * d, 0, abs(abs(c) - (1.06 - .14 * d)))
-    out.lift += hit * (.84 * bow - .23 * shoulder + .26 * boil) - .28 * lee
+    if (b.axis) {
+      out.lift += hit * (.84 * bow - .23 * shoulder + .26 * boil) - .28 * lee
+    } else {
+      // Recover pressure AFTER the trough. Supercritical jets kick up
+      // an expanding V behind a low block. The higher, exposed stones
+      // retain a longer separation pocket (Tang et al., 2025, Fig 2,
+      // doi:10.1029/2024JF008069). Shape coefficients are tuning, not measured.
+      const u = abs(offset)
+      const crest = ramp(1.14, 0, abs(d - b.join - b.flare * u)) * ramp(1.48, .23, u)
+      const mound = ramp(2.36, 1, r) * ramp(.08, -.92, d)
+      out.lift += hit * (.97 * mound - .31 * shoulder + .17 * boil + .57 * b.jet * crest)
+        - .48 * lee * ramp(b.join, 1.3, d)
+      out.air = max(out.air, .58 * b.jet * crest)
+      out.foam = max(out.foam, .33 * b.jet * crest)
+    }
     out.air = max(out.air, hit * (.86 * bow + .94 * shoulder + .41 * boil + .32 * strand))
     out.foam = max(out.foam, hit * (.42 * bow + .69 * shoulder + .22 * boil + .92 * strand))
   }
@@ -101,7 +121,22 @@ export function rapidField(stones, logs = []) {
     const p = stationAt(rock.s)
     const block = ramp(-p.depth, -.01, rock.top - p.level)
     if (!block) continue
-    const b = { ...rock, block }
+    // Estimate shoulder imbalance once from the surveyed bed, before
+    // flux redistribution. A bank-side obstruction may have only one
+    // wet shoulder. Its jet turns into the lee but cannot collide with
+    // a missing jet. Never generate a standing crest in still water.
+    const shoulderDepth = sign => columnFraction((rock.side + sign * rock.r) / p.width, p.skew)
+    const left = shoulderDepth(-1), right = shoulderDepth(1)
+    const h = meanDepth(p)
+    const velocity = upperDischarge / (2 * p.width * h)
+    const fr = velocity / sqrt(gravity * h)
+    const overtops = ramp(0, 1, 1 - (rock.top - p.level) / (velocity * velocity / (2 * gravity)))
+    const b = { ...rock, block,
+      drift: .61 * (left - right),
+      jet: block * ramp(.55, 1.29, fr) * (.34 + .66 * sqrt(left * right)),
+      join: 3.16 - .85 * overtops,
+      flare: .29 + .52 * overtops
+    }
     for (let j = floor(b.s - 5 * b.r); j <= floor(b.s + 3 * b.r); j++)
       (bins[j] ??= []).push(b)
   }

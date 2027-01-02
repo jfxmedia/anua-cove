@@ -1,3 +1,4 @@
+import { wadingLegs, partCurrent } from './rapid-body.js'
 import { pullLoad, kickLoad } from './breaststroke.js'
 
 // Sparse forces in metres on an 8 m patch. The GPU owns the evolving
@@ -12,6 +13,12 @@ const sat = (v) => min(1, max(0, v))
 function flux(x, zz, inverse, gain) {
   const w = 1 - (x * x + zz) * inverse
   return w > 0 ? round(gain * x * w * w * w) : 0
+}
+// A directional dipole. Shared face fluxes cancel to the byte, so
+// repeated pressure on stationary legs cannot steadily add water.
+function bowFlux(x, zz, gain) {
+  const w = 1 - (x * x + zz)
+  return w > 0 ? round(gain * w * w * w) : 0
 }
 export function cavity(x, z, radius, power) {
   const xx = x * x, zz = z * z
@@ -111,7 +118,7 @@ export class WakeInput {
       bow: sat((speed * speed) / (19.62 * min(0.048, 0.4 * r))),
     })
   }
-  follow(player, time) {
+  follow(player, time, contactPose) {
     if (!player) return
     const { x, z, depth, lift, swimming, y, waterY, stroke, strideMetres } = player
     const previous = this.last
@@ -124,12 +131,14 @@ export class WakeInput {
     // supplies no movement, but passing water still loads planted legs.
     const speed = hypot(vx, vz)
     const cut = !previous || dt <= 0 || dt > 0.32 || speed > 5.8
+    const legs = wadingLegs(player, time, contactPose, cut ? null : this.pose?.legs)
     // Advect the contact with the body, but shed the wake down-current.
     const ux = vx - (player.currentX ?? 0)
     const uz = vz - (player.currentZ ?? 0)
     const slip = hypot(ux, uz)
     const depthGain = swimming ? sat((y - waterY + 0.36) / 0.46) : sat((depth - lift - 0.008) / 0.16)
     this.pose = {
+      legs, dt: cut ? 0 : dt,
       x,
       z,
       vx: cut ? 0 : vx,
@@ -139,7 +148,7 @@ export class WakeInput {
       uz,
       heading: player.heading,
       stride: sat(speed / 0.65),
-      strength: cut ? 0 : depthGain * sat((slip - 0.06) / 1.52),
+      strength: cut || legs ? 0 : depthGain * sat((slip - 0.06) / 1.52),
       phase: swimming ? stroke : (gait * Math.PI) / 0.75,
       // A frame can span several solver ticks. Reconstruct the actual
       // stride between poses, including short steps in deeper water.
@@ -239,7 +248,8 @@ export class WakeInput {
         )
       }
     }
-    if (p?.strength > 0) {
+    if (p?.legs && p.dt) partCurrent(this, p, t)
+    else if (p?.strength > 0) {
       const px = p.x + p.vx * (t - p.time),
         pz = p.z + p.vz * (t - p.time)
       const a = 1 / hypot(p.ux, p.uz)
@@ -333,13 +343,15 @@ export class WakeInput {
     this.active = t < this.until
     return this.active
   }
-  stamp(x, z, radius, fx, fz, power, side, airOnly = false, bow = 0) {
+  stamp(x, z, radius, fx, fz, power, side, airOnly = false, bow = 0, air = 0) {
     const { n, bytes: b, ppm } = this
     const cx = x * ppm - this.x - 0.5,
       cy = z * ppm - this.z - 0.5,
       r = radius * ppm
     const impact = !airOnly && !side
-    const extent = impact ? r + 0.5 : r
+    const shin = side === 'shin'
+    const extent = impact || shin ? r + 0.5 : r
+    const half = .5 / r, gain = shin ? (54 + 46 * bow) * power * r / 6 : 0
     const left = max(1, Math.ceil(cx - extent)),
       top = max(1, Math.ceil(cy - extent)),
       right = min(n - 1, Math.floor(cx + extent) + 1),
@@ -355,11 +367,25 @@ export class WakeInput {
           v = (j - cy) / r
         const a = 4 * (j * n + i)
         if (impact) b[a] = byte(b[a] + cavity(i - cx, j - cy, r, 88 * power))
+        if (shin) {
+          b[a] = byte(b[a] + bowFlux(u - half, v * v, gain * fx) - bowFlux(u + half, v * v, gain * fx)
+            + bowFlux(v - half, u * u, gain * fz) - bowFlux(v + half, u * u, gain * fz))
+        }
         const d = u * u + v * v
         if (d >= 1) continue
         const w = power * (1 - d) ** 2
         if (airOnly) {
           b[a + 3] = byte(b[a + 3] + 232 * w)
+        } else if (shin) {
+          // Opposing pressure lobes, outward flow on the upstream face
+          // and convergence behind it. Resolve both sides of each shin;
+          // do not spin the whole footprint like a single vortex.
+          const f = u * fx + v * fz, c = v * fx - u * fz
+          const split = 320 * c * f
+          const drag = 26 - 104 * c * c
+          b[a + 1] = byte(b[a + 1] + (drag * fx - split * fz) * w)
+          b[a + 2] = byte(b[a + 2] + (drag * fz + split * fx) * w)
+          b[a + 3] = byte(b[a + 3] + air * (115 * max(0, f) + 94 * c * c) * w)
         } else if (side && fx === 0 && fz === 0) {
           b[a + 1] = byte(b[a + 1] - side * 49 * v * w)
           b[a + 2] = byte(b[a + 2] + side * 49 * u * w)

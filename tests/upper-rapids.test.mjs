@@ -88,6 +88,31 @@ test('a raised stone splits a rapid, lifts the bow and leaves distinct, convergi
   }
 })
 
+test('split jets refill a trough and kick up a standing wave where they meet', () => {
+  function probe(s, rise, side = 0) {
+    const r = .18, field = rapidField([{ s, side, r, top: stationAt(s).level + rise }])
+    return (d, c = 0) => {
+      const p = section(stationAt(s - d * r), side + c * r)
+      const a = field(p)
+      return { lift: a.lift, cross: p.tx * a.vz - p.tz * a.vx }
+    }
+  }
+  const high = probe(54, .18), low = probe(54, .005)
+  assert.ok(high(1.3).lift < -.02 && high(3.1).lift > .025)
+  for (const sign of [-1, 1]) {
+    assert.ok(high(2.8, sign * .8).cross * sign < -.2)
+    // Overtopping shortens the separation pocket. The flanks of
+    // the crest arrive farther downstream than its centre.
+    assert.ok(low(3.1, sign * .6).lift > low(3.1).lift)
+    const bank = probe(54, .18, sign * .24)
+    assert.ok(bank(3.1).lift < high(3.1).lift)
+    assert.ok(bank(3.1, sign * .6).lift > bank(3.1, -sign * .6).lift)
+  }
+  assert.ok(low(2.3).lift > high(2.3).lift + .02)
+  assert.ok(low(3.1).lift < high(3.1).lift - .01)
+  assert.ok(probe(89, .18)(3.1).lift < .002, 'a slow pool cannot support the crest')
+})
+
 function wetLog() {
   const b = wood.find(log => Math.abs(upperAt(log.bx, log.bz).s - 102) < 1)
   const x = b.ax + .78 * (b.bx - b.ax), z = b.az + .78 * (b.bz - b.az)

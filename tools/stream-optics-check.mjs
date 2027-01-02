@@ -1,3 +1,4 @@
+import { streamAirGLSL } from '../src/stream-air.js'
 import assert from 'node:assert/strict'
 import { streamLensGLSL, riverBedGLSL } from '../src/upper-optics.js'
 import { rapidHeaveGLSL, stageDrop, stageSpeed, upperStageGLSL } from '../src/upper-grade.js'
@@ -19,7 +20,14 @@ export async function checkStreamOptics(page) {
     }
     float eyeDistance(float d){return d;}
     vec4 neighbors(int tex,vec2 uv,int component){
-      return vec4(2.24,2.24,gl_GlobalInvocationID.y==1?1.6:2.24,2.24);
+      // A sloping receiver sampled from each side of a texel edge.
+      if(gl_GlobalInvocationID.y==13){
+        vec2 d=floor(uv*size-.5)+.5-vec2(72.,64.);
+        float z=2.24+dot(d,vec2(.004,.003));
+        return z+vec4(.003,.007,.004,0.);
+      }
+      bool bank=gl_GlobalInvocationID.y==1 && (uv.x>.57 || gl_GlobalInvocationID.x>=64);
+      return vec4(2.24,2.24,bank?1.6:2.24,2.24);
     }
     #define textureGather neighbors
     ${upperStageGLSL}
@@ -30,6 +38,23 @@ export async function checkStreamOptics(page) {
     void main(){
       int x=int(gl_GlobalInvocationID.x), row=int(gl_GlobalInvocationID.y);
       float t=float(x)*.012;
+      if(row==12){
+        float f=float(x)/127.;
+        samples[128*row+x]=vec4(
+          riverFroth(0.,1.5,f-.5,.002),
+          riverFroth(f,1.5,-.23,.002),
+          riverFroth(f,1.5,.14,.002),
+          riverFroth(f,1.5,f-.5,.04));
+        return;
+      }
+      if(row==13){
+        vec2 hit;
+        float travel=.38;
+        vec3 start=vec3((float(x)-63.5)*.0008,.016,-2.);
+        float confidence=riverHit(start,vec3(.8,0.,-.6),2.,.003,travel,hit);
+        samples[128*row+x]=vec4(confidence,travel,start.xy);
+        return;
+      }
       if(row==10){
         // Sweep the same fractured face from a clear rock window to a
         // dense mat. A jet core or a submerged face stays clear throughout.
@@ -68,7 +93,24 @@ export async function checkStreamOptics(page) {
         row==6?0.:.2,row==7?-.1:.24,row==8?.8:0.,.003);
       samples[128*row+x]=vec4(confidence,travel,hit.x,contrast*beam);
     }`
-  const rows = await readProfiles(page, shader, 12)
+  const rows = await readProfiles(page, shader, 14)
+  const gravel = rows.pop(), foam = rows.pop()
+  let crossed = false
+  for (let i = 0; i < 128; i++) {
+    const [idle, thin, dense, far] = foam.slice(4 * i, 4 * i + 4)
+    assert.equal(idle, 0)
+    assert(thin <= dense && dense <= 1 && thin >= 0)
+    if (i === 40) assert(dense > thin * 3)
+    if (i) assert(thin >= foam[4 * i - 3] && dense >= foam[4 * i - 2])
+    assert(Math.abs(far - Math.min(1, i * 1.5 / 127) * .86) < 1e-6)
+    const [confidence, distance, x, y] = gravel.slice(4 * i, 4 * i + 4)
+    const pilotX = 64 * (x + .8 * .38) / 2.228
+    const pilotY = 64 * y / 2.228
+    const expected = (.24 + .004 * (pilotX - 8) + .003 * pilotY) / .6
+    if (pilotX < 8) crossed = true
+    if (i === 127) assert(crossed && pilotX > 9)
+    assert(confidence > .99 && Math.abs(distance - expected) < .000002)
+  }
   const pigment = rows.pop(), habitat = rows.pop()
   let shadeGain = 0
   for (let i = 0; i < habitat.length; i += 4) {
@@ -102,12 +144,48 @@ export async function checkStreamOptics(page) {
     for (let i = 0; i < row.length; i += 4) {
       const [confidence, path, hit, contrast] = row.slice(i, i + 4)
       assert.equal(confidence, j === 1 || j === 2 ? 0 : 1)
-      assert(Math.abs(path - .4) < 1e-5)
-      assert(Math.abs(hit - (.5 + .16 / 2.24)) < 1e-5)
+      const expectedPath = j === 1 && i >= 64 * 4 ? .38 : .4
+      assert(Math.abs(path - expectedPath) < 1e-5)
+      assert(Math.abs(hit - (.5 + .4 * expectedPath / (2 + .6 * expectedPath))) < 1e-5)
       if (j >= 3) assert(contrast === 0)
       else if (!j) focus.push(contrast)
     }
   }
   assert(Math.min(...focus) < -.1 && Math.max(...focus) > .1)
   console.log('Creek stage, crest travel, refraction, occlusion and moving sun caustics passed')
+}
+
+// The lower channel gets air from the spring solver and wake. Sweep
+// the two independent sources separately from slope and film variation.
+export async function checkStreamAir(page) {
+  const [sources, motion] = await readProfiles(page, `#version 450
+    layout(local_size_x=64) in;
+    layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
+    ${streamAirGLSL}
+    void main(){
+      uint i=gl_GlobalInvocationID.x;
+      float f=float(i)/127.;
+      if(gl_GlobalInvocationID.y==0)
+        samples[i]=vec4(streamAir(0.,1.,0.,.12,f,1.,1.),
+                        streamAir(1.,1.,1.,.001,f,1.,1.),
+                        streamAir(f,.6,0.,.12,.68,.56,.22),
+                        streamAir(0.,0.,f,.12,.68,.56,.22));
+      else
+        samples[128+i]=vec4(streamAir(.52,f,0.,.12,.59,.5,0.),
+                            streamAir(.52,.7,0.,.12,f,.5,.2),
+                            streamAir(.52,.7,0.,.12,.5,f,.2),
+                            streamAir(f,f,f,.12,1.,1.,1.));
+    }`, 2)
+  for (let i = 0; i < sources.length; i += 4) {
+    assert.equal(sources[i], 0)
+    assert.equal(sources[i + 1], 0)
+    for (const lane of [2, 3, 4, 5, 6, 7]) {
+      const row = lane < 4 ? sources : motion
+      const j = i + lane % 4
+      assert(row[j] >= 0 && row[j] <= .900001)
+      if (i) assert(row[j] >= row[j - 4] - 1e-6)
+      if (!i) assert(row[j + 508] - row[j] > .12)
+    }
+  }
+  console.log('Freshwater air: no dry or unforced film; wake, rollers, churn and drifting clumps passed')
 }
