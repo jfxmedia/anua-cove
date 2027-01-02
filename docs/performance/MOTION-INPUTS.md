@@ -41,6 +41,8 @@ Each display pixel reuses the four current scene samples. A shared four-unit neu
 
 The design draws on [edge-aware mobile supersampling](https://github.com/Mob-FGSR/mob-ss). All 52 coefficients ship in the local shader. Only the selected upscaling profile compiles this version. It adds arithmetic to the existing compute pass, without any new texture fetches, history buffers or requests. The estimator clamps its scale feature to the training range of 50–75% at higher settings. Check cost on each target phone and laptop before drawing performance conclusions.
 
+Each tap has just one surface class. The shader selects its learned material coefficient, or zero for an unclassified material, before adding it to each hidden unit. The dedicated neural pipeline always uses Advanced history. Native AA and the other profiles retain their existing choices. Compare colors and metadata with `node tools/check-tiled-resolution.mjs` and check the kernel against CPU references with `node tools/check-spatial-kernel.mjs`.
+
 ## Shared samples trial
 
 On either the beach or PC entry, append `?resolveTiles=1`, choose **Balanced** under Super resolution and check for **Shared samples** under Reconstruction. Remove the query to return to the ordinary shader. The trial is per visit. It preserves the selected preset, tracking, sharpening, water and effect sizes. Native and Custom do not run the temporal pass.
@@ -131,7 +133,7 @@ node tools/check-tiled-resolution.mjs
 SPATIAL_RUN=score SPATIAL_OUT=captures/held node tools/check-super-resolution.mjs
 ```
 
-Score all pixels across seven held-out paths, including the initial cut and rejected history. The Advanced and neural histories evolve independently. The replay uses a spare diagnostic bit for footprints with exposed foam that lose the foam class at a boundary. Inspect both foam groups, water, foliage, per-path errors and frame-to-frame error changes. This checks a decimated reference proxy before display sharpening. A device walk must still assess motion, aliasing and frame cost. Only reviewed release coefficients belong in a shipping change.
+Score all pixels across nine held-out paths, including the initial cut and rejected history. The Advanced and neural histories evolve independently. The replay uses a spare diagnostic bit for footprints with exposed foam that lose the foam class at a boundary. Inspect both foam groups, water, foliage, per-path errors and frame-to-frame error changes. This checks a decimated reference proxy before display sharpening. A device walk must still assess motion, aliasing and frame cost. Only reviewed release coefficients belong in a shipping change.
 
 ## Offline history training
 
@@ -201,3 +203,7 @@ For a matched comparison set `HISTORY_MODEL=captures/compact.json` and `HISTORY_
 Only 50 generates training rows. Leave `HISTORY_GRID` unset at the two evaluation-only scales. Each uses an integer sampling stride and the Advanced jitter period for that ratio. Compare models within a run because the reference sizes differ. The 2/3 replay approximates Balanced. It cannot reproduce the actual device's rounding, derivatives or mip selection.
 
 The review through #310 added a warmed, fixed-height retreat (`stone-foam`) and a separate stationary view followed by a slow turn (`pool-pan`). The retreat informed the motion fade, so treat it as a regression case. To check scarce class 8 samples, use `PC=1 HISTORY_DENSE=1 HISTORY_SCALE=67 HISTORY_PATHS=stone-foam` with a model and only the land output. Inspect foam pixels and reuse separately. A waterfall view can also contain mostly foliage and static bed. Keep waterfall spray reactive. Gaps remain for foam training, moving birds, thin leaf edges, longer motion sequences and sustained hardware timings. Any public model needs a separate review.
+
+The review through #383 adds the upper creek `rapids` and a later interval at the same stone (`stone-late`) to spatial validation after the existing seven paths. Keep both stone intervals out of training. The first can have no eligible film at noon. The PC check now follows the same retreat from 3.20 to 4.95 seconds. Use `PC=1 HISTORY_DENSE=1 HISTORY_FRAMES=6 SPATIAL_RUN=score SPATIAL_OUT=captures/late HISTORY_PATHS=stone-late node tools/check-super-resolution.mjs` to inspect the later film separately.
+
+The new palm atlas has an opaque right edge. The four-tap filter test now holds out the bottom fifth of that map and checks each validation region for detail. Keep the current weights. A refit reduced aggregate interpolation error slightly but raised it on palm, bubble and sand samples. Continue to check bird silhouettes, thin foliage, spray, foam and long turns on physical devices.
