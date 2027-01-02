@@ -1,7 +1,8 @@
 import { clamp, rng, smooth } from './coast.js'
 import { isNight, wrapHour } from './day.js'
 import { angle, distance, heading } from './grackle-flight.js'
-import { excursion, fly } from './canopy-flight.js'
+import { breakAway } from './bird-clearance.js'
+import { excursion, fly, intercepted } from './canopy-flight.js'
 import { canopyCalls } from './canopy-calls.js'
 
 const { min, max, abs, hypot, floor, sin } = Math
@@ -106,7 +107,7 @@ function shortlist(options, site, score) {
   options[i] = entry
 }
 
-function transfer(b, mate, t, player, habitat, crop, escape, roost = false) {
+function transfer(b, mate, t, player, habitat, crop, escape, roost = false, urgent = false) {
   const cautious = t < b.avoidUntil
   const options = []
   const neighbor = mate.flight?.to ?? mate.site
@@ -150,6 +151,10 @@ function transfer(b, mate, t, player, habitat, crop, escape, roost = false) {
       (retreat ? 9 : 0) - 11 * depleted + 4.7 * b.rand()
     shortlist(options, site, score)
   }
+  // If all distant grips are cut off, try banking back to the
+  // departure branch, with the same route and occupancy checks.
+  if (urgent && !b.reserved?.(b.site) && gap(b.site, neighbor) > 0.48 &&
+      gap(b.site, mate) > 0.43 && gap(b.site, player) > 1.3) options.push({ site: b.site })
   for (const { site } of options) {
     const flight = excursion(b, site, t, habitat, mate, player)
     if (!flight) continue
@@ -249,6 +254,23 @@ export function canopyFlock(habitat) {
     if (check) b.senseAt = t + 0.115
     if (b.flight) {
       const f = b.flight
+      // A physical interception outranks alarm cooldown, visibility and
+      // a hunting target. Never snap back to the old curve after pulling up.
+      if (f.refused || intercepted(b, f, t - dt, player)) {
+        if (!f.refused || check) {
+          notice(b, mate, t, player, calls)
+          if (transfer(b, mate, t, player, habitat, crop, true, false, true)) return
+          f.refused = true
+          b.insect = null
+          b.state = 'fly'
+          b.aim = b.feed = b.crouch = 0
+        }
+        const yaw = breakAway(b, player, dt, (x, y, z) => habitat.clear(x, y, z, 0.12))
+        b.yaw += clamp(angle(b.yaw, yaw), -16 * dt, 16 * dt)
+        b.phase += dt * 2 * Math.PI * (b.small ? 11.9 : 7.5)
+        b.open = b.air = 1
+        return
+      }
       // Recheck an exposed landing after the player moves under it.
       if (check && f.end - t < 0.68 && f.end - t > 0.12 && gap(f.to, player) < 5.4 &&
           t - b.alarmAt > 3 && habitat.visible(f.to, player)) {

@@ -1,5 +1,6 @@
 import { CatmullRomCurve3, Vector3 } from 'three'
 import { clamp, rng, smooth } from './coast.js'
+import { crossesPlayer } from './bird-clearance.js'
 import { isNight } from './day.js'
 import { angle, heading, distance } from './grackle-flight.js'
 import { offshoreWind } from './sea-wind.js'
@@ -136,13 +137,14 @@ export function seabirdFlight(posts, water, showcase = true) {
   const b = { species: 'pelican', wet: 0 }
   const frigate = { species: 'frigatebird', wet: 0, air: 1 }
   const wind = {}, lead = new Vector3(), trail = new Vector3(), p = new Vector3()
-  let trip, rand, thermalRand, depart, landed, nextLook, startle, last, side, waryUntil, opening
+  let trip, clearance, rand, thermalRand, depart, landed, nextLook, startle, last, side, waryUntil, opening
 
   function reset(firstVisit = showcase) {
     opening = firstVisit
     startle = trip = last = null
+    clearance = 0
     waryUntil = 0
-    Object.assign(b, { phase: 0, blink: 0, look: 0, nod: 0, preen: 0, gape: 0, bank: 0,
+    Object.assign(b, { y: undefined, phase: 0, blink: 0, look: 0, nod: 0, preen: 0, gape: 0, bank: 0,
       stretch: 0, alert: 0, sleep: 0, search: 0, scanAt: 0, cue: 0, baitUntil: -Infinity,
       pitch: 0, air: 1, glide: 1, open: 1, crouch: 0, site: null, state: 'approach',
       events: { landings: 0, departures: 0, alarms: 0, passes: 0 } })
@@ -237,6 +239,25 @@ export function seabirdFlight(posts, water, showcase = true) {
       : b.stretch > 0 ? 'stretch' : 'perch'
   }
 
+  // A pelican's spread primaries sweep well beyond the body. Look ahead
+  // along the actual curve, including when skimming past a swimmer far
+  // from either piling. Ease back down only after the wings have cleared.
+  function clearPlayer(f, s, dt, player, altitude) {
+    let target = altitude
+    if (distance(b, player) < 18) {
+      f.path.getPointAt(min(1, (s + f.speed) / f.length), lead)
+      p.y = lead.y = altitude
+      if (crossesPlayer(p, lead, player, 0, 1, 2.35, 1.6))
+        target = (player.y ?? 1.62) + 1.6
+    }
+    if (clearance || target > altitude) {
+      const previous = b.y ?? target
+      clearance = max(0, clamp(target, previous - 1.8 * dt, previous + 4.2 * dt) - altitude)
+    }
+    b.y = altitude + clearance
+    return smooth(0, 0.95, clearance)
+  }
+
   function flight(t, dt, player, hour) {
     const f = trip, elapsed = t - f.start
     const { accel, brake, speed, length, to, from, path, duration } = f
@@ -256,17 +277,30 @@ export function seabirdFlight(posts, water, showcase = true) {
       return
     }
     b.site = null
-    const start = elapsed < accel ? elapsed ** 2 / (2 * accel) : elapsed - accel / 2
+    const initial = f.resume?.speed ?? 0
+    const ramp = elapsed < accel ? elapsed ** 2 / (2 * accel) : elapsed - accel / 2
+    const start = mix(ramp, elapsed, initial)
     const range = length - speed * start
-    // Choose the fly-through before committing to a flare. A swimmer
-    // arriving during the flare can still flush the bird on touchdown.
-    if (!f.bypass && range < 39 && range >= speed * brake * 0.5) {
+    // Recheck right through the flare. A late refusal must leave from
+    // the current position, not skip the remaining distance to the cap.
+    if (!f.bypass && range < 39) {
       const direct = closing(player, to) || (startle && distance(startle, to) < 9)
-      if (direct || to.broken || b.senses?.crowding(to.x, to.top, to.z, 1.2) > 0.4) {
+      const tooHigh = left < 0.7 && clearance > 0
+      if (direct || tooHigh || to.broken || b.senses?.crowding(to.x, to.top, to.z, 1.2) > 0.4) {
         if (direct) b.senses?.flush()
+        b.events.passes++
+        if (left < brake) {
+          side = -f.side
+          departFrom({ x: b.x, z: b.z, top: b.y - clearance }, player, t, true)
+          const ratio = clamp(speed * left / (brake * trip.speed))
+          trip.resume = { speed: ratio, yaw: b.yaw, pitch: b.pitch, air: b.air, open: b.open }
+          trip.accel = 1.2
+          trip.duration += trip.accel * (1 - ratio) / 2
+          b.state = 'pass'
+          return
+        }
         f.bypass = true
         f.bypassAt = t
-        b.events.passes++
       }
     }
     if (f.bypass) left -= brake * 0.5
@@ -282,31 +316,42 @@ export function seabirdFlight(posts, water, showcase = true) {
     const capYaw = (s < rem ? f.side : -f.side) * PI / 2
     b.yaw = tangent + angle(tangent, capYaw) * smooth(6, 0, min(s, rem))
     const flare = f.bypass ? 0 : smooth(brake, 0, left)
-    const launch = f.passing ? 0 : smooth(1.82, 0, elapsed)
+    const launch = f.passing && !f.resume ? 0 : smooth(1.82, 0, elapsed)
     const takeoff = f.passing ? 1 : smooth(0, 0.47, elapsed)
     b.air = takeoff * (f.bypass ? 1 : smooth(0, 0.53, left))
     const curvature = angle(heading(trail, p), heading(p, lead)) / 2.5
-    const velocity = speed * min(1, accel ? elapsed / accel : 1, f.bypass ? 1 : max(0, left) / brake)
+    const thrust = accel ? mix(initial, 1, clamp(elapsed / accel)) : 1
+    const velocity = speed * min(thrust, f.bypass ? 1 : max(0, left) / brake)
     const bank = clamp(-atan2(velocity ** 2 * curvature, 9.81), -0.51, 0.51)
     b.bank += (bank * smooth(0, 6, min(s, rem)) - b.bank) * min(1, dt * 5.7)
     const offshore = smooth(30, 98, min(s, rem))
     const pulse = sin(1.41 * t + f.offset + 0.5 * sin(0.27 * t))
     const rowing = max(launch, flare, smooth(0.16, 0.74, pulse) * offshore)
-    b.glide = 1 - rowing
     b.open = 1 - 0.42 * smooth(0.25, 0, left) * (f.bypass ? 0 : 1)
-    b.phase += dt * tau * (3.12 + 0.74 * launch) * rowing
     b.pitch = (-0.28 * launch - 0.34 * flare) * b.air + 0.063 * sin(0.47 * t) * offshore
     // Follow the actual incoming face, biased toward the water ahead.
     // Preserve clearance under a lowered primary during a bank or beat.
     const sea = offshore === 1 ? 0 : max(water.level(p.x, p.z, t), water.level(lead.x, lead.z, t))
     const skim = 0.62 + max(-0.08, sea) + 0.7 * abs(b.bank) + 0.32 * rowing
     const cruise = mix(skim, 4.6 + 1.64 * sin(0.22 * t + f.offset) + wind.x, offshore)
-    const out = f.passing ? 3.7 : from.top + 0.78 * smooth(0, 0.83, elapsed)
+    const out = f.resume ? mix(from.top, 3.7, smooth(0, 1, elapsed))
+      : f.passing ? 3.7 : from.top + 0.78 * smooth(0, 0.83, elapsed)
     // A late obstruction can appear after descent has begun. Ease back
     // up instead of snapping to the fly-through altitude.
     const arrival = f.bypass ? mix(to.top + 0.59, 3.7, smooth(0, 0.85, t - f.bypassAt))
       : to.top + 0.59 * smooth(0, 0.91, left)
-    b.y = mix(mix(cruise, out, smooth(19, 0, s)), arrival, smooth(22, 0, rem))
+    const altitude = mix(mix(cruise, out, smooth(19, 0, s)), arrival, smooth(22, 0, rem))
+    const climb = clearPlayer(f, s, dt, player, altitude)
+    b.pitch -= 0.2 * climb
+    b.glide = 1 - max(rowing, climb)
+    b.phase += dt * tau * (3.12 + 0.74 * launch) * (1 - b.glide)
+    if (f.resume && elapsed < 0.6) {
+      const u = smooth(0, 0.6, elapsed)
+      b.yaw = f.resume.yaw + angle(f.resume.yaw, b.yaw) * u
+      b.pitch = mix(f.resume.pitch, b.pitch, u)
+      b.air = mix(f.resume.air, b.air, u)
+      b.open = mix(f.resume.open, b.open, u)
+    }
     b.crouch = b.preen = b.blink = 0
     b.stretch = b.gape = b.alert = 0
     b.look = 0.16 * sin(1.75 * t) * b.air

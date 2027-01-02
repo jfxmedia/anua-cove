@@ -442,7 +442,7 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
         if (b.roost || b.balance > 0) settlePosture(b, flock, time)
       }
       for (const b of birds) {
-        if (b.arc) crossBeach(b, flock, shore, time, step)
+        if (b.arc) crossBeach(b, flock, shore, player, time, step)
         else walk(b, flock, shore)
       }
     }

@@ -2,6 +2,8 @@ import * as T from 'three'
 import { contour, surface } from './sanderling-model.js'
 import { clamp, rng, smooth } from './coast.js'
 import { angle, distance, heading, supportAt } from './grackle-flight.js'
+import { crossesPlayer } from './bird-clearance.js'
+import { intercepted, pullUp } from './river-flight.js'
 import { clearLine } from './grackle-sight.js'
 import { section } from './spring-layout.js'
 import { callGape, riverCall } from './river-calls.js'
@@ -81,15 +83,18 @@ function arc(start, end, u, bend, rise) {
   }
 }
 
-function clear(h, a, to, start, duration, bend, rise, support, dest, player, king) {
+function clear(h, a, to, start, duration, bend, rise, support, dest, player, king, now) {
   const n = Math.ceil((gap(a, to) + Math.abs(bend) + rise) / 0.14)
   const margin = player ? Math.min(1.95, room(a, player) - 0.02) : 0
+  const radius = player && Math.min(1.1, distance(a, player) * 0.9)
   for (let i = 1; i <= n; i++) {
     const p = arc(a, to, i / n, bend, rise)
     if (h.blocked?.(p.x, p.y + 0.07, p.z) ||
         (!h.aboveSurface?.(p.x, p.y, p.z) && h.surface(p.x, p.z) > p.y + 0.005)) return false
     if (king && gap(p, king) < 0.4) return false
-    if (player && room(p, player) < margin) return false
+    const lead = start - now + i / n * duration
+    if (player && (room(p, player) < margin ||
+        crossesPlayer(p, p, player, lead, lead, radius))) return false
     const perch = gap(p, a) < 0.23 ? support : gap(p, to) < 0.23 ? dest : null
     if (h.canopy?.clearance(p.x, p.y + 0.08, p.z, start + i / n * duration, perch) < (perch ? 0.055 : 0.14))
       return false
@@ -174,8 +179,8 @@ function depart(b, to, t, h, player, king, hunting, target, escape = false) {
   if (!target && dest.y < from.y - 2) bends.push(-1.76, 1.76)
   const support = airborne && gap(b, b.perch) > 0.24 ? null : b.perch
   const bend = bends.find(k =>
-    clear(h, from, f.goal, launch, out, k, f.rise, support, target ? null : to, player, king) &&
-    (!target || clear(h, f.goal, end, f.leave, f.end - f.leave, k, 0.41, null, to, player, king)))
+    clear(h, from, f.goal, launch, out, k, f.rise, support, target ? null : to, player, king, t) &&
+    (!target || clear(h, f.goal, end, f.leave, f.end - f.leave, k, 0.41, null, to, player, king, t)))
   if (bend == null) return false
   f.bend = bend
   b.route = f
@@ -194,12 +199,6 @@ function sally(b, f, hunting, t, u) {
   const fish = f.fish
   const until = f.contact - t
   if (fish) {
-    // Track a nearby fish during the hover, then commit. A fast escape
-    // or a deep dive can beat the strike even in the final two frames.
-    if (until > 0.038 && fish.active && distance(f.targetStart, fish) < 0.32) {
-      const level = hunting.level(fish.x, fish.z, t)
-      if (level - fish.y < 0.045) aim(f, fish, level)
-    }
     const strike = smooth(0.15, 0.02, until)
     b.pitch = mix(b.pitch, f.pitch, strike)
     if (until > 0) b.open *= 1 - 0.54 * strike
@@ -237,6 +236,20 @@ function sally(b, f, hunting, t, u) {
     b.hunger = Math.max(0, b.hunger - 0.45)
     b.senses?.feed?.(fish)
   }
+}
+
+function flightPoint(f, t, u = clamp((t - f.launch) / (f.approach - f.launch)),
+  v = clamp((t - f.leave) / (f.end - f.leave))) {
+  const returning = f.target && t >= f.leave
+  const p = returning ? arc(f.goal, supportAt(f.to, t), v, f.bend, 0.41)
+    : arc(f.from, f.goal, u, f.bend, f.rise)
+  if (f.fish) {
+    // Stay above the shoal while hovering. Only the final peck drops
+    // through the last 30 cm, giving a startled fish time to escape.
+    const lunge = smooth(0.11, 0.018, Math.abs(t - f.contact))
+    p.y += 0.3 * (1 - lunge) * smooth(0, 1, u) * (1 - v)
+  }
+  return p
 }
 
 function flight(b, t, dt, hunting) {
@@ -279,14 +292,7 @@ function flight(b, t, dt, hunting) {
     const glide = smooth(0.22, 0.37, u) * smooth(0.74, 0.62, u)
     b.open *= 1 - 0.42 * glide
   }
-  const p = returning ? arc(f.goal, supportAt(f.to, t), v, f.bend, 0.41)
-    : arc(f.from, f.goal, u, f.bend, f.rise)
-  if (f.fish) {
-    // Stay above the shoal while hovering. Only the final peck drops
-    // through the last 30 cm, giving a startled fish time to escape.
-    const lunge = smooth(0.11, 0.018, Math.abs(t - f.contact))
-    p.y += 0.3 * (1 - lunge) * smooth(0, 1, u) * (1 - v)
-  }
+  const p = flightPoint(f, t, u, v)
   let yaw = heading(b, p)
   if (f.target && !returning && t >= f.approach - 0.16)
     yaw = t <= f.contact + dt ? f.yaw : heading(b, f.to)
@@ -498,6 +504,24 @@ export function kiskadees(perches, habitat) {
       b.warned = alert ? Math.min(t, b.warned) : Infinity
       const flush = alert && (d < 2.95 + 0.82 * speed || (d < 3.85 && t - b.warned > 1.35))
       const f = b.route
+      // Aim before testing the path. A fish can shift the last part of
+      // the approach even if it is still within the bird's reach.
+      if (f?.fish && !f.hit && f.contact - t > 0.038 && f.fish.active &&
+          distance(f.targetStart, f.fish) < 0.32) {
+        const level = hunting.level(f.fish.x, f.fish.z, t)
+        if (level - f.fish.y < 0.045) aim(f, f.fish, level)
+      }
+      if (f && t > f.launch && (f.retry != null ||
+          intercepted(b, player, t, f.end, time => flightPoint(f, time)))) {
+        if (f.retry == null || t >= f.retry) {
+          alarm(b, mate, t, player)
+          if (!crossesPlayer(b, b, player) && move(b, mate, player, king, t, hunting, true)) continue
+          b.insect = null
+          f.retry = t + 0.18
+        }
+        pullUp(b, player, habitat, t, dt, 2 * Math.PI * 10)
+        continue
+      }
       const dest = f?.to ?? b.perch
       const unsafe = f && room(dest, player) < 3.65 + 0.69 * approach(dest, player)
       const conflict = reserved(dest, hunting?.neighbors)

@@ -1,3 +1,4 @@
+import { pathBlocked } from './bird-clearance.js'
 import { clamp, smooth } from './coast.js'
 import { angle, distance, heading } from './grackle-flight.js'
 import { Euler, Vector3 } from 'three'
@@ -95,6 +96,11 @@ export function excursion(b, to, t, habitat, mate, player, hunt = false) {
       : hop ? Math.sqrt(8 * lift / 9.81)
       : 0.19 + travel + min(0.15, travel * 0.29)
     f.end = f.launch + f.duration
+    if (intercepted(b, f, t, player, f.end - t)) {
+      f.to = to
+      f.length = length
+      continue
+    }
     if (hunt) {
       f.grabYaw = yaw - Math.sign(f.bend) * PI / 2
       f.grabBank = Math.sign(f.bend) * 0.27
@@ -114,6 +120,13 @@ function progress(f, elapsed) {
   const braking = max(0, elapsed - f.duration + down)
   const s = elapsed < up ? elapsed ** 2 / (2 * up) : elapsed - up * 0.5
   return clamp((s - braking ** 2 / (2 * down)) / (f.duration - (up + down) * 0.5))
+}
+
+// Include the delay before toe-off, the pursuit loop and the final
+// deceleration. Uniform curve parameters do not give uniform travel time.
+export function intercepted(b, f, t, player, span = 0.55) {
+  return pathBlocked(b, player, min(span, f.end - t), lead =>
+    sample(f, progress(f, max(0, t + lead - f.launch)), {}))
 }
 
 export function fly(b, t, dt) {

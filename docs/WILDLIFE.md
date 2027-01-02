@@ -125,6 +125,14 @@ not bundled code, training data or permission to ship media.
 
 ## What makes a flight and landing convincing?
 
+- [Budgerigars encountering an obstacle](https://doi.org/10.1038/s41598-020-59013-3)
+  often made a short detour above it and resumed their route. Use that as a
+  movement reference across species. In Cove the [clearance check](../src/bird-clearance.js)
+  follows relative motion through the flare, even after a diversion. Birds
+  can climb or abandon the landing. The player can keep walking, so the
+  bird takes the full avoidance turn. [ORCA](https://gamma-web.iacs.umd.edu/ORCA/)
+  splits that effort between agents. The 0.55 s velocity lead and extra room
+  for wings are simulation settings, separate from the distance that triggers alarm.
 - [Diamond doves on flexible perches](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0199662)
   used wings and tail to regain their balance. The difference in stabilization
   time between materials fell short of significance. Vary the response and

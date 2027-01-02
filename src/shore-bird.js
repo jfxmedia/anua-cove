@@ -5,11 +5,13 @@ import {
   distance,
   inCove,
   planFlight,
+  positionAt,
   fly,
   supportAt,
   rethinkGap,
   lowPass,
 } from './grackle-flight.js'
+import { breakAway, pathBlocked } from './bird-clearance.js'
 import { indexObstacles, nearby } from './collisions.js'
 import { canopyIndex } from './grackle-canopy.js'
 import { observePeer, peerClear } from './grackle-social.js'
@@ -752,17 +754,20 @@ export class ShoreBird {
 
   // Recheck a low approach before committing the feet. A walker may have
   // entered the clearing since takeoff. Bank away without resetting the beat.
-  checkApproach(t, player, blocked = false) {
+  checkApproach(t, player, blocked, intercept) {
     const f = this.flight,
       left = f.duration - this.age
     if (
       !blocked &&
+      !intercept &&
       (f.diverted || left < 0.33 || this.age < f.push + 0.26 || this.bound > 0.12 || t < f.checkAfter)
     )
       return
+    if (f.refused && t < f.checkAfter) return
     f.checkAfter = t + 0.12
     if (
       !blocked &&
+      !intercept &&
       !lowPass(this, f, this.age, Math.min(this.age + 0.76, f.duration)) &&
       (left > 1.35 ||
         (landingRoom(this, f.to, player, left + 0.3, -0.35) >= 0 &&
@@ -774,10 +779,10 @@ export class ShoreBird {
       redirect = planFlight(this, site, player, true)
       if (redirect) break
     }
+    const back = f.refuge ?? f.source ?? { ...f.from, type: 'sand' }
     if (!redirect) {
       // If the opening disappears and no forward refuge is clear, turn
       // back toward the departure support or a nearby dry landing.
-      const back = f.source ?? { ...f.from, type: 'sand' }
       if (
         blocked &&
         !f.diverted &&
@@ -792,7 +797,18 @@ export class ShoreBird {
           if (redirect) break
         }
     }
+    // A second interception can leave no site outside the normal
+    // comfort distance. Keep body, terrain and flock clearance mandatory.
+    if (!redirect && intercept) {
+      for (const site of [back, f.to]) {
+        if (!peerClear(this, site) || this.level(site.x, site.z, t) >= site.y + 0.006) continue
+        redirect = planFlight(this, site, player, true, true)
+        if (redirect) break
+      }
+      if (!redirect) f.refused = true
+    }
     if (!redirect) return
+    redirect.refuge = back
     this.intent = 'escape'
     if (!blocked) {
       this.lastScare = t
@@ -836,7 +852,35 @@ export class ShoreBird {
     this.alarm = Math.max(clamp(this.alarm + social.alert), 0.38 * (this.senses?.alarm ?? 0))
     this.look(dt, player, threat, social.look)
     if (this.state === 'flight') {
-      if (this.habitat.range && this.checkApproach(t, player, rethinkGap(this, t))) this.age = dt
+      const f = this.flight
+      // A sighting can be stale or the strongest threat may be another
+      // animal. Check the walker's body even during a flare or a go-around.
+      const intercept =
+        f.refused ||
+        pathBlocked(p, walker, Math.min(0.56, f.duration - this.age + dt), (lead) =>
+          positionAt(f, this.age - dt + lead, t - dt + lead),
+        )
+      if (intercept || this.habitat.range) {
+        const blocked = !intercept && rethinkGap(this, t)
+        if (this.checkApproach(t, intercept ? walker : player, blocked, intercept)) this.age = dt
+        else if (f.refused) {
+          const h = this.habitat
+          const yaw = breakAway(
+            p,
+            walker,
+            dt,
+            (x, y, z) =>
+              !h.blocked?.(x, y + 0.08, z) &&
+              h.surface(x, z) < y &&
+              !(h.canopy?.clearance(x, y + 0.08, z, t) < 0.14),
+          )
+          this.turnBy(clamp(angle(this.yaw, yaw), -14 * dt, 14 * dt))
+          this.bound = 0
+          this.phase += 2 * Math.PI * dt * f.rate
+          this.pitch = mix(this.pitch, -0.32, 0.24)
+          return
+        }
+      }
       if (fly(this, dt, t)) this.land(t, player)
       return
     }
