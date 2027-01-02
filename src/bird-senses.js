@@ -29,7 +29,49 @@ function witness(observer, point, time, visible) {
   remember(observer, point, 0.8 * (1 - d2 / (range * range)))
 }
 
+// Keep a few places, not a track of the animal that made a bird flush.
+// A listener localizes the sound only roughly. Its own experience lasts
+// longer. Repeated calls in the same patch refresh one trace.
+function caution(o, point, strength, direct) {
+  const places = o.places
+  const x = direct ? point.x : 2 * Math.round(point.x / 2)
+  const y = direct ? point.y : Math.round(point.y)
+  const z = direct ? point.z : 2 * Math.round(point.z / 2)
+  if (!direct && strength >= o.senses.alarm) {
+    Object.assign(o.direction, { x, y, z })
+    o.senses.warning = o.direction
+    o.attention = 0.25 + 0.58 * strength
+  }
+  if (!direct) strength *= 0.72
+  let slot = places[0]
+  for (const place of places) {
+    if (place.strength && distance2(place, point) < 2.5 ** 2) {
+      slot = place
+      break
+    }
+    if (place.strength < slot.strength) slot = place
+  }
+  if (slot.strength <= strength)
+    Object.assign(slot, { x, y, z, strength, fade: direct ? 1 / 35 : 1 / 22 })
+}
+
+function exposure(places, x, y, z) {
+  let risk = 0
+  for (const p of places) {
+    if (p.strength <= risk) continue
+    // A high branch above a disturbed patch remains a viable refuge.
+    const d2 = (x - p.x) ** 2 + (z - p.z) ** 2 + 2.25 * (y - p.y) ** 2
+    if (d2 < 36) risk = Math.max(risk, p.strength * (1 - d2 / 36) ** 2)
+  }
+  return risk
+}
+
 function remember(observer, point, strength) {
+  // Actually seeing a bird feeding safely there provides counterevidence.
+  for (const place of observer.places) {
+    if (place.strength && distance2(point, place) < 2.5 ** 2)
+      place.strength *= 1 - 0.6 * strength
+  }
   const { senses, memory } = observer
   if (senses.food && strength < memory.strength) return
   memory.x = point.x
@@ -42,6 +84,9 @@ function remember(observer, point, strength) {
 function forget(o) {
   o.active = o.startle.pending = o.meal.pending = false
   o.senses.alarm = 0
+  o.senses.warning = null
+  o.attention = 0
+  for (const place of o.places) place.strength = 0
   o.senses.food = null
   o.quietUntil = -Infinity
 }
@@ -56,8 +101,11 @@ export function birdSenses(groups, u, visible) {
   for (const [name, group] of Object.entries(groups)) {
     for (const bird of group.birds) {
       const o = { bird, group, species: bird.species ?? name, startle: {}, meal: {}, memory: {} }
+      o.places = Array.from({ length: 3 }, () => ({ strength: 0, fade: 0 }))
+      o.direction = {}
       o.senses = {
         wind: 0.5, daylight: 1, mist: 0, overcast: 0,
+        risk: (x, y, z) => exposure(o.places, x, y, z),
         flush() {
           if (last === null || last < o.quietUntil) return
           mark(o.startle, bird.position ?? bird)
@@ -119,6 +167,11 @@ export function birdSenses(groups, u, visible) {
       o.y = p.y
       o.z = p.z
       senses.alarm = Math.max(0, senses.alarm - elapsed / 3)
+      o.attention -= elapsed
+      if (o.attention <= 0) senses.warning = null
+      for (const place of o.places) {
+        if (place.strength) place.strength = Math.max(0, place.strength - elapsed * place.fade)
+      }
       if (senses.food) {
         senses.food.strength -= elapsed / 16
         if (senses.food.strength <= 0) senses.food = null
@@ -130,11 +183,14 @@ export function birdSenses(groups, u, visible) {
     for (const source of residents) {
       const { startle, meal } = source
       if (!startle.pending && !meal.pending) continue
+      if (startle.pending) caution(source, startle, 1, true)
       for (const o of residents) {
         if (!o.active || o === source) continue
         const same = o.species === source.species
         if (startle.pending) {
           const gain = (same ? 1 : 0.62) * (1 - distance2(o, startle) / (hearing * hearing))
+          if (gain > 0.14 && o.bird.state !== 'sleep' && !(o.bird.sleep > 0.55))
+            caution(o, startle, gain, false)
           o.senses.alarm = Math.max(o.senses.alarm, gain)
         }
         if (meal.pending && same) witness(o, meal, t, visible)

@@ -74,11 +74,20 @@ simulation seconds.
   It compares radius, slope, cover and free approach. Bark rings supply the
   curve of leaning palms above head height. Rebuild the catalogue when
   regenerating the island. Estimated shade comes from crown geometry.
+- The familiar landing sites give each bird a starting point. A daylight
+  scan can reveal two more real frond edges at a time. The bird must see
+  the opening through the moving leaves. Each resident remembers up to 12
+  such grips for 90 simulation seconds. A fresh sighting favors that grip.
+  A wind shift or a neighbor arriving can still veto it. A local warning
+  can make a different rib of the same tree worth a short flight.
 - [Choice](../src/grackle-choice.js) scores feasible destinations for
   foraging, lookout, rest, escape and roosting. Each tree gets one entry
   in a weighted draw. A blocked route promotes another candidate. A moving
   rib is sampled at estimated arrival for grip slope and sway. The bird
   tracks the actual frond throughout its approach and after landing.
+  Hearing another bird flush beside the intended landing can prompt a
+  search for a quieter route. Physical obstructions take priority, and a
+  response to a warning does not broadcast a fresh alarm.
 - Each completed ground probe can find a small unrendered food item. Success
   reduces hunger and local stock, and dry searches encourage departure.
   A productive patch stays familiar longer than its stock takes to recover.

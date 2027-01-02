@@ -80,8 +80,9 @@ function destination(b, flock, shore, player, t, roost) {
       space = Math.min(space, Math.hypot(p.x - x, p.z - z))
     }
     if (space < 0.39 || b.senses?.crowding(x, toY, z, 0.46) > 0.25) continue
-    const merit = crossing ? Math.min(4.5, room) + space + b.random() * 0.45
+    const roomScore = crossing ? Math.min(4.5, room) + space + b.random() * 0.45
       : Math.min(3.7, room) + space - Math.abs(d - 2.75) * 0.5 + 0.3 * Math.sign(x - b.x) * sign
+    const merit = roomScore - 2 * (b.senses?.risk?.(x, toY, z) ?? 0)
     if (merit <= best) continue
     const route = {
       x, z, roost, duration: 0.48 + d / (crossing ? 8.2 : 5.2), start: t,

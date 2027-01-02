@@ -5,6 +5,7 @@ import { angle, distance, heading, supportAt } from './grackle-flight.js'
 import { crossesPlayer } from './bird-clearance.js'
 import { intercepted, pullUp } from './river-flight.js'
 import { clearLine } from './grackle-sight.js'
+import { fishingDepth, fishingView } from './river-overlook.js'
 import { section } from './spring-layout.js'
 import { callGape, riverCall } from './river-calls.js'
 
@@ -124,8 +125,7 @@ function nearSurface(b, king, hunting, t, habitat) {
     if (!fish.active || (king && distance(fish, king) < 0.94)) continue
     const d = distance(b, fish)
     if (d < 0.65 || d > best) continue
-    const depth = hunting.level(fish.x, fish.z, t) - fish.y
-    if (depth < 0 || depth > 0.043 ||
+    if (fishingDepth(fish, hunting, habitat, t, false) == null ||
         !clearLine(habitat, { x: b.x, y: b.y + 0.09, z: b.z }, fish, t)) continue
     best = d
     choice = fish
@@ -428,6 +428,7 @@ export function kiskadees(perches, habitat) {
     const explore = !escape && !shelter && !b.danger && b.hunger < 0.42 && refuges.has(b.perch)
     const high = escape || shelter || explore || !!b.danger || !refuges.has(b.perch) || lowMate
     const memory = b.senses?.food
+    const overlooks = !escape && !shelter && !b.danger && !explore && fishingView(b, hunting, habitat, t, king)
     for (const site of sites) {
       if (Math.abs(b.x - site.x) > 20 || Math.abs(b.z - site.z) > 20) continue
       const p = supportAt(site, t)
@@ -442,11 +443,14 @@ export function kiskadees(perches, habitat) {
       const cover = shelter ? 2.4 * (site.shade ?? 0) - 0.18 * Math.abs(site.y - 5) : 0
       const recent = Math.max(0, 1 - (t - (b.visits.get(site) ?? -Infinity)) / 65)
       const far = mate ? Math.max(0, gap(p, mate.route?.to ?? mate) - 9) : 0
+      const view = overlooks && !refuges.has(site) && overlooks(p)
+      const risk = b.senses?.risk?.(p.x, p.y, p.z) ?? 0
       const travel = explore ? 0.16 * Math.min(d, 13) - 0.12 * far : -0.078 * d - 0.16 * far
       const score = quality(site) + b.rand() * 2.8 + travel
         + (refuges.has(site) === high ? 4.6 : 0) - (site === b.previous ? 1.4 : 0)
         + (escape ? 0.2 * Math.min(space, 11) : 0)
         + cover + 2.1 * known * b.hunger - 1.6 * crowd - 2.8 * recent
+        + (view ? 3.2 * b.hunger : 0) - 5 * risk
       candidates.push({ site, score })
     }
     candidates.sort((a, b) => b.score - a.score)

@@ -82,6 +82,14 @@ export function screened(habitat, site, visitor, t) {
   return habitat.canopy.occluded(visitor, { x: site.x, y: site.y + 0.1, z: site.z }, t)
 }
 
+// The bird can revisit an opening after the wind or its own point of
+// view changes. Recheck a remembered rib just like any other destination.
+function* knownSites(b, t) {
+  yield* b.habitat.perches
+  if (b.grips) for (const [site, seen] of b.grips)
+    if (t - seen < 90) yield site
+}
+
 // Compare different uses of the same landscape on one scale. A familiar
 // feeding patch can still be a poor choice if the walker just flushed it.
 export function destinations(b, player, t, reason) {
@@ -108,7 +116,8 @@ export function destinations(b, player, t, reason) {
     const key = site.crown ?? site
     const crowd = b.senses?.crowding(site.x, site.y, site.z, 0.9) ?? 0
     if (crowd > 0.5) return
-    value += socialScore(b, site, t) - 2 * crowd
+    const danger = b.senses?.risk?.(site.x, site.y, site.z) ?? 0
+    value += socialScore(b, site, t) - 2 * crowd - (panic ? 5 : 3.6) * danger
     // Dense crowns don't get more lottery tickets. Rank the best foothold
     // under each crown, with a small seeded variation between alternatives.
     if (value > (options.get(key)?.value ?? -Infinity)) options.set(key, { site, goal, value })
@@ -137,9 +146,13 @@ export function destinations(b, player, t, reason) {
       caution * 0.22 * away
     )
   }
-  for (const site of b.habitat.perches) {
+  for (const site of knownSites(b, t)) {
     const high = site.type === 'palm'
-    if (site === b.site || (site.crown && site.crown === b.site?.crown) || (roost && !high)) continue
+    const sameTree = site.crown && site.crown === b.site?.crown
+    if (site === b.site || (roost && !high)) continue
+    // Only shift within a palm to escape a local disturbance. A calm
+    // resident needs no incentive to keep circling the same crown.
+    if (sameTree && (!high || (b.senses?.risk?.(from.x, from.y, from.z) ?? 0) < 0.34)) continue
     const d = distance(from, site)
     if (d < 1.2 || d > reach) continue
     if (
@@ -160,11 +173,15 @@ export function destinations(b, player, t, reason) {
       if (Math.abs(q.slope) > 0.78) continue
     }
     if (b.habitat.canopy && b.habitat.canopy.clearance(q.x, q.y + 0.09, q.z, eta, site) < 0.066) continue
+    if (sameTree && (b.senses.risk(q.x, q.y, q.z) > 0.14 || d < 2.4)) continue
     const cover = site.shade ?? 0
     const recent = 1 - smooth(3, 27, t - (b.visits.get(site) ?? -100))
-    const familiar = site.crown ? 1 - smooth(0, 34, t - (b.crowns.get(site.crown) ?? -100)) : 0
+    const familiar = site.crown && !sameTree ? 1 - smooth(0, 34, t - (b.crowns.get(site.crown) ?? -100)) : 0
+    const glimpse = b.grips?.get(site)
+    const confidence = glimpse == null ? 0 : 0.72 * (1 - smooth(2, 30, t - glimpse))
     const penalty =
-      cost(site) + 1.75 * recent + 3.4 * familiar + sway * (1 + 3 * gust) + 0.38 * Math.abs(q.slope ?? 0)
+      cost(site) + 1.75 * recent + 3.4 * familiar + sway * (1 + 3 * gust) +
+      0.38 * Math.abs(q.slope ?? 0) - confidence
     if (roost) {
       offer(site, 'roost', 3 * cover + 0.14 * q.y + (site === b.roost ? 5 : 0) - penalty)
       continue
