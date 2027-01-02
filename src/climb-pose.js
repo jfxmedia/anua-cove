@@ -238,8 +238,9 @@ export function climber(joints, limbs) {
     const settle = smooth(landingTime, duration, time)
     const w = 1 - settle
     const roll = smooth(-0.055, 0.39, f) * (1 - smooth(0.57, 0.94, f))
-    const bank = side * roll
-    const lean = 0.24 + 0.16 * gather - 0.23 * roll
+    const brace = r.over ? (r.plant == null ? 0 : 1) : 1
+    const bank = side * roll * brace
+    const lean = r.over ? 0.09 + 0.21 * r.effort * roll : 0.24 + 0.16 * gather - 0.23 * roll
     const twist = side * (0.24 * roll - 0.12 * smooth(0.55, 0.95, f))
     Hips.position.lerp(goal.set(0, 0.92, 0), w)
     angle(Hips, -lean * 0.47, twist, 0.84 * bank, w)
@@ -270,14 +271,34 @@ export function climber(joints, limbs) {
       goal.set(s * 0.064 + side * (outside ? 0.646 : 0.56) * sweep,
         height + (outside ? 0.84 : 0.77) * sweep,
         along + (outside ? -0.04 : 0.035) * sweep + (outside ? 0 : recovery * r.speed))
+      if (r.over) {
+        // Carry the lead foot over first. Hold the trailing heel above
+        // the measured back edge until the toe is clear, even downhill.
+        const d = time * r.speed
+        const advance = outside ? -0.24 + 0.46 * smooth(r.back - 0.16, r.end, d)
+          : 0.24 - 0.51 * smooth(0.16, r.front + 0.24, d)
+        const cross = d - advance
+        const up = smooth(0, Math.max(0.04, r.front - 0.23), cross + (outside ? 0.1 : 0.15))
+        const down = smooth(r.back + 0.09, r.back + 0.36, cross)
+        const raised = up * (1 - down)
+        const clearance = r.rise + 0.1 + (outside ? 0.025 : 0.065)
+        goal.set(s * 0.09 + side * 0.23 * brace * raised,
+          0.08 + clearance * raised + r.drop * down - (r.body[1] - 0.92),
+          advance)
+      }
       origin.copy(l.thigh.position).applyQuaternion(Hips.quaternion).add(Hips.position)
       parent.copy(Hips.quaternion)
       pole.set(s * 0.12 + side * 0.62 * sweep, 0.12 + (outside ? 0.32 : 0.04) * sweep, -1)
-      end.setFromEuler(angles.set(-0.48 * sweep - (outside ? 0.52 * through : 0),
+      if (r.over) {
+        pole.set(s * (0.15 + 0.16 * roll) + 0.38 * bank, 0.23, -1)
+        end.setFromEuler(angles.set(-0.13 * sweep, -s * 0.06, 0.32 * bank))
+      } else end.setFromEuler(angles.set(-0.48 * sweep - (outside ? 0.52 * through : 0),
         -s * 0.06 - side * 0.24 * sweep, bank * 0.89))
       chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, w, hints[i], null, true)
       l.toe.rotation.x *= 1 - w
 
+      // Keep the natural arm counter-swing on an unassisted step.
+      if (r.over && !brace) continue
       angle(l.clavicle, 0, s * (0.1 + 0.12 * roll), s * (outside ? 0.18 : -0.11) * roll, w)
       shoulder(l.arm, l.clavicle)
       if (outside) {

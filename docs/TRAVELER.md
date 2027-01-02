@@ -64,6 +64,8 @@ Run `node --test --test-concurrency=1 tests/{trunk-path,trunk-climb}.test.mjs` f
 
 ## Rock climbing
 
+Walk or wade forward to cross low rocks, timber and other short obstacles. The traveler measures the crest from the current footing, brings the lead foot across first and keeps the trailing toe up until it clears the far edge. The motion rises into a vault up to waist height (1.05 m for this rig), with a palm brace where the surface can take it. Close stones can share one crossing if there is no space to land between them. Broad treads still take a normal step or a climb onto the top. A blocked landing, low ceiling or steep drop can stop the crossing.
+
 Running directly at a low, narrow obstacle can trigger a one-handed vault. The traveler checks the hand plant, leg clearance, landing and next stride before committing. If the route is blocked, ordinary obstacle handling stays in effect. The mobile Run toggle stays selected through a vault. Releasing the stick still stops the run after landing.
 
 Keep moving forward into the obstacle to climb. This also works on successive shelves at the waterfall. From a standstill you can tap the jump arrow or press **Space** to reach for a ledge. The camera can move independently after the approach starts. Pull back on the stick or press **S** before the final press to return to the start. Keep moving forward to continue across the top, or release to stand. If the approach is blocked, too steep at the landing or too narrow for both feet, try a different side. An unavailable climb leaves the normal jump or dive in place.

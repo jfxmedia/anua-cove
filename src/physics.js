@@ -1,6 +1,7 @@
 import { stepLength, projectedStep, footLead, footWidth, terrainGait, caution } from './gait.js'
 import {
   standingHeight,
+  WAIST_HEIGHT,
   trackRock,
   lowApproach,
   stepHeight,
@@ -62,7 +63,7 @@ export function resolve(p, colliders, pad = radius, floor) {
         approach = true
         continue
       }
-      if (floor !== undefined && o.shape?.face) p.blockedRock = o
+      if (floor !== undefined && (o.shape || o.top <= floor + WAIST_HEIGHT)) p.blockedRock = o
       if (k < 0.0001) {
         x = o.rx + clearance
         z = 0
@@ -188,6 +189,19 @@ export class Walker {
     const contact = stepHeight(this, x, z)
     this.footfall(x, z, heading, side, time, load, contact > land(x, z))
     return contact
+  }
+  strike(x, z, heading, side, time, load) {
+    const contact = this.plant(x, z, heading, side, time, load)
+    const depth = this.surface(x, z, time) - contact
+    if (depth > 0.009) {
+      this.impact(x, z, time, 0.58, {
+        kind: 'foot',
+        vx: this.vx,
+        vz: this.vz,
+        depth,
+      })
+      this.wetSteps++
+    }
   }
   jump(time) {
     if (this.climb?.stem) return treeJump(this)
@@ -315,7 +329,7 @@ export class Walker {
       }
       this.vx += (dx * factor - this.vx) * blend
       this.vz += (dz * factor - this.vz) * blend
-      if (fast && !this.airborne && !this.launchIn && tryVault(this, forward, side, fast)) {
+      if (!this.airborne && !this.launchIn && tryVault(this, forward, side, fast)) {
         advanceVault(this, dt, eta, time)
         this.throwTime += dt
         this.projectile(dt, time)
@@ -468,17 +482,7 @@ export class Walker {
         const { x, z, heading, side } = this.footAim
         this.footAim = null
         this.step++
-        const contact = this.plant(x, z, heading, side, time, 1 + 0.14 * this.running)
-        const depth = this.surface(x, z, time) - contact
-        if (depth > 0.009) {
-          this.impact(x, z, time, 0.58, {
-            kind: 'foot',
-            vx: this.vx,
-            vz: this.vz,
-            depth,
-          })
-          this.wetSteps++
-        }
+        this.strike(x, z, heading, side, time, 1 + 0.14 * this.running)
       }
       const bob = this.airborne
         ? 0
