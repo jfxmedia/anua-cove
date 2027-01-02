@@ -389,6 +389,42 @@ test('two rolling fronts merge without picking a direction or spilling through a
   assert([roller.air, roller.u, roller.v].every((a) => !a.some(Boolean)))
 })
 
+test('thin backwash feeds the rolling foam only through its opposing velocity', () => {
+  const model = new ShallowWater(5, 5, 0.1)
+  const { w, n, dx } = model
+  const beach = { model, w, dx, solid: new Uint8Array(n), weight: new Float32Array(n).fill(1) }
+  const roller = new SurfaceRoller(n)
+  const i = 12
+  for (const step of [1, -1, w, -w]) {
+    const [normal, tangent] = Math.abs(step) === 1 ? [model.u, model.v] : [model.v, model.u]
+    function roll(depth, back, side = 0) {
+      roller.reset()
+      model.depth.fill(0.04)
+      model.depth[i - step] = 0.08
+      model.depth[i + step] = depth
+      normal.fill(0)
+      tangent.fill(0)
+      normal[i - step] = Math.sign(step) * 0.6
+      normal[i + step] = -Math.sign(step) * back
+      tangent[i + step] = side
+      const before = totals(model)
+      roller.feed(beach, i, 1)
+      assert.deepEqual(totals(model), before)
+      // Include air released to either side of the pinch.
+      return roller.air.reduce((sum, a) => sum + a, 0)
+    }
+    const still = roll(.006, 0)
+    assert.equal(roll(.006, 0, .65), still)
+    assert.equal(roll(.006, -.15), still)
+    const fast = roll(.006, .45)
+    assert(fast > roll(.006, .25) && fast > 2 * still && fast < .35)
+    assert(Math.abs(roll(.006, .6) - roll(.006, 2)) < 1e-6)
+    assert.equal(roll(.0041, 2), 0)
+    assert.equal(roll(0, 2), 0)
+    assert(Math.abs(roll(.03, .6) - roll(.03, 0)) < 1e-6)
+  }
+})
+
 test('a stationary surface over a bed step and a blocked jump cannot launch a travelling crest', () => {
   const beach = new TidePool({ at: () => null }, false, sandBounds)
   const { model, roller } = beach

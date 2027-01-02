@@ -189,7 +189,7 @@ test('dense foam opens into broad windows with few isolated pinholes', async () 
   const queue = new Uint32Array(data.length)
   for (const threshold of [54, 75, 95]) {
     const visited = new Uint8Array(data.length)
-    let tiny = 0, broad = 0, open = 0
+    let tiny = 0, broad = 0, open = 0, windows = 0, largest = 0
     for (let i = 0; i < data.length; i++) {
       if (visited[i] || data[i] >= threshold) continue
       visited[i] = 1
@@ -209,9 +209,17 @@ test('dense foam opens into broad windows with few isolated pinholes', async () 
       }
       if (size < 80) tiny++
       if (size >= 500) broad += size
+      // About the area of a 10 cm opening. Keep several distinct
+      // windows as the smaller pockets connect across the film.
+      if (size >= 2000) windows += size
+      largest = Math.max(largest, size)
       open += size
     }
     assert(tiny < 20, 'small specks scattered across a white patch')
     assert(open > 0.04 * data.length && broad > 0.75 * open, 'keep large clear windows between webs')
+    if (threshold >= 75) {
+      assert(windows > 0.5 * open, 'the main windows should outgrow the small pockets')
+      assert(largest < 0.45 * open, 'keep a bridge between neighbouring windows')
+    }
   }
 })
