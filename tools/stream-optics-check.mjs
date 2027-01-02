@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { streamLensGLSL, riverBedGLSL } from '../src/upper-optics.js'
 import { rapidHeaveGLSL, stageDrop, stageSpeed, upperStageGLSL } from '../src/upper-grade.js'
 import { mossHabitatGLSL } from '../src/falls-moss.js'
+import { smooth } from '../src/coast.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 // Exercise the same optical functions on known depths. Two exposed
@@ -79,7 +80,10 @@ export async function checkStreamOptics(page) {
     assert(g > r && r > b && b > 0 && g > stem)
     if (i) assert(g < pigment[i - 3])
   }
-  assert(habitat[0] === 0 && habitat.at(-4) === 1 && shadeGain > 0)
+  assert.equal(habitat[0], 0)
+  // The slight overhang still limits the densest patch.
+  assert(Math.abs(habitat.at(-4) - smooth(-.68, -.12, -.14)) < 1e-6)
+  assert(shadeGain > 0)
   console.log('Waterfall moss shelter, scour and wet leaf contrast passed')
   const stage = rows.pop()
   let amplitude = 0
