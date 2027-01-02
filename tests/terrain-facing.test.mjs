@@ -81,26 +81,23 @@ function compareRuns(mesh, original, candidate, eye) {
   return removed
 }
 
-test('each perspective survey trims against its own lens, leaving shadow and transformed draws intact', () => {
+test('only the primary perspective survey trims runs, preserving mirror and shadow coverage', () => {
   const {mesh, vis, draw} = route()
   const eye = new T.PerspectiveCamera(65,.65,.035,1100)
   const mirror = eye.clone(), reflect = reflectedLens()
-  const removed = [0, 0, 0]
+  let removed = 0
   for (const x of [-8,0,9]) {
     eye.position.set(x,1.55,0)
     eye.lookAt(x+1,0,-15)
     eye.updateMatrixWorld()
     reflect(eye,mirror,x === 0 ? .55 : 0)
-    // The reflected pass runs first. Returning to the main camera must
-    // never use the reflected position, or the previous frame's lens.
-    for (const [cam,layer] of [[mirror,2],[eye,0]]) {
-      const original = draw(cam,layer,T.DoubleSide)
-      const candidate = draw(cam,layer,T.FrontSide)
-      removed[layer] += compareRuns(mesh,original,candidate,cam.position)
-    }
+    assert.deepEqual(draw(mirror,2,T.FrontSide),draw(mirror,2,T.DoubleSide))
+    const original = draw(eye,0,T.DoubleSide)
+    const candidate = draw(eye,0,T.FrontSide)
+    removed += compareRuns(mesh, original, candidate, eye.position)
     assert.deepEqual(draw(eye,1,T.FrontSide),draw(eye,1,T.DoubleSide))
   }
-  assert(removed[0] > 100 && removed[2] > 100)
+  assert(removed > 100)
   const ortho=new T.OrthographicCamera(-10,10,10,-10,.03,80)
   ortho.position.copy(eye.position);ortho.quaternion.copy(eye.quaternion);ortho.updateMatrixWorld()
   for (const layer of [0,2]) assert.deepEqual(draw(ortho,layer,T.FrontSide),draw(ortho,layer,T.DoubleSide))

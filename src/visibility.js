@@ -416,6 +416,15 @@ function crossingPlanes({ min, max }, planes) {
 
 function markCell(cell, planes, mask, selected, reflected) {
   const { ids, bounds } = cell
+  // An interior cell needs no per-tile bounds reads. The mirror still
+  // clips individual tiles when the cell crosses its waterline cutoff.
+  if (!mask && (!reflected || cell.box.min.y >= -0.046)) {
+    for (let j = 0; j < ids.length; j++) {
+      const i = ids[j]
+      selected[i >>> 5] |= 1 << (i & 31)
+    }
+    return
+  }
   for (let j = 0; j < ids.length; j++) {
     const k = j * 6
     if (reflected && bounds[k + 4] < -0.046) continue
@@ -479,7 +488,7 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
     }
     const simple = !extra && plainFrustum(frustum)
     const nested = layer === 0 && !extra && frustum?.containsTiles
-    const back = !extra && frustum?.backFacing
+    const back = layer === 0 && !extra && frustum?.backFacing
     selected.fill(0)
     for (const cell of blocks) {
       const { box, ids } = cell
@@ -842,9 +851,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
-  const passLens = new T.Vector3()
+  const mainLens = new T.Vector3()
   let perspective = false
-  const backFacing = box => behindEnvelope(box.facing, passLens)
+  const backFacing = box => behindEnvelope(box.facing, mainLens)
   const props = new SceneryFrustum()
   // Cull the fixed shadow pass against the light, without applying
   // perspective error estimates from the player's view to the sun.
@@ -980,7 +989,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
             return
           }
           terrain.volume = volume
-          terrain.backFacing = staticFacing && (volume === eye || volume === mirror) &&
+          terrain.backFacing = staticFacing && layer === 0 && volume === eye &&
             mesh.material === facingMaterial && mesh.material.side === T.FrontSide && mesh.matrixWorld.equals(identity) &&
             perspective ? backFacing : null
           volume = terrain
@@ -1125,11 +1134,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
   })
   function prepare(camera, layer, inset = 0) {
-    // The mirror is a second perspective camera with its own eye. Use
-    // its world position even when the main pass has not run yet.
-    if (layer === 0 || layer === 2) {
+    if (layer === 0) {
       perspective = camera.isPerspectiveCamera
-      if (perspective) passLens.setFromMatrixPosition(camera.matrixWorld)
+      if (perspective) mainLens.setFromMatrixPosition(camera.matrixWorld)
     }
     const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
     // Orthographic sides only. The fixed cache needs its full guard band.
