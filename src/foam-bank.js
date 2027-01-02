@@ -21,6 +21,18 @@ function sample(key) {
   return ((key ^ (key >>> 16)) >>> 0) / 4294967296
 }
 
+// Keep the full hot-loop layout from birth. Adding the pair fields one
+// at a time in advance() can put a parcel into dictionary storage. Both
+// solvers overwrite their scratch before use, including after recycling.
+function parcel() {
+  return {
+    x: 0, z: 0, u: 0, v: 0, y: null, up: 0, age: 0, seed: 0,
+    bendX: 0, bendZ: 0, air: 0, liquid: 0, height: 0, volume: 0, level: 0,
+    normal: 0, shear: 0, support: 0, slopeX: 0, slopeZ: 0, shade: 0,
+    ax: 0, az: 0, cell: 0, next: -1,
+  }
+}
+
 export class FoamBank {
   constructor(pool) {
     this.pitch = Math.ceil(pool.bounds.width / reach) + 2
@@ -75,7 +87,7 @@ export class FoamBank {
       const key = ++this.serial * 3
       const x = bounds.left + ((i % w) + sample(key)) * dx
       const z = bounds.south + (Math.floor(i / w) + sample(key + 1)) * dx
-      const p = this.spare.pop() ?? {}
+      const p = this.spare.pop() ?? parcel()
       p.x = x
       p.z = z
       p.u = u[i]

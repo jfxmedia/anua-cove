@@ -6,6 +6,7 @@ import { historyShader, historySignature, sampleGrid, replayShader, scoreShader,
 import { neuralShader } from './neural-history.mjs'
 import { summarizeScores } from './history-scores.mjs'
 
+const stonePose = [-4.655, .955, -.425, -.65, -.96]
 const paths = [
   // Whole camera paths stay on one side of the split. Each starts cold.
   ['shore', 'train', [-8.7, -3.6, .83, -.2], 12],
@@ -15,7 +16,7 @@ const paths = [
   ['backwash', 'validation', [-8.1, -4.3, 1.12, -.48], 8.5],
   ['waterfall', 'validation', [10.5, 20.8, -1.862, -.143], 9.5],
   // Fixed close-up includes the eye elevation [x, y, z, yaw, pitch].
-  ['stone-foam', 'validation', [-4.655, .955, -.425, -.65, -.96], 12],
+  ['stone-foam', 'validation', stonePose, 12],
   ['pool-pan', 'validation', [11.58, -.52, .16, -.82], 16.4],
 ]
 
@@ -166,14 +167,14 @@ function install({ code, factor, stride, candidates, score, spatial }) {
     }
     return groups
   }
-  function warmStone([x, y, z, yaw, pitch], hour) {
+  function warmStone([x, y, z, yaw, pitch], hour, start) {
     // Match the PC motion check. Build up the transported film before
     // the cut without feeding any of the warm-up into either history.
     const { player, view } = anua
     player.reset()
     view.reset()
     Object.assign(player, { x, y, z, yaw, pitch, heading: yaw, third: false })
-    for (let j = 0; j < 57; j++) {
+    for (let j = 0; j < Math.round((start - 1.3) * 30); j++) {
       const time = 1.3 + j / 30
       view.swash.update(time, hour, player)
       view.water.step(time, player)
@@ -183,7 +184,7 @@ function install({ code, factor, stride, candidates, score, spatial }) {
     async step({ pose, t, hour, grid, reset, stone }) {
       if (reset) {
         frames = 0
-        if (stone) warmStone(pose, hour)
+        if (stone) warmStone(pose, hour, t)
         effect.reset()
       }
       sample = grid
@@ -262,6 +263,10 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
   if (!Number.isInteger(frames) || frames < 2 || frames > 100) throw Error('Use 2 to 100 frames')
   const runs = spatial ? [...paths, ...waterPaths,
     ['wash-fit', 'train', [-3.53, .48, -.52, -1.27, -.27], 12],
+    // Append validation after the original paths to preserve their clocks.
+    ['rapids', 'validation', [165.486, 44.8, -1.14, -.44], 8.2],
+    // Same held-out stone after the bright, turbulent sheet has thinned.
+    ['stone-late', 'validation', stonePose, 12, 4.7],
   ].filter(([, split]) => split === (model ? 'validation' : 'train')) : waterOnly ? waterPaths : paths
   const selected = env.HISTORY_PATHS?.split(',').map(name => name.trim())
   if (selected?.some(name => !runs.some(([id]) => id === name)))
@@ -295,7 +300,7 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
     const sizes = await page.evaluate(install, { ...shaders, factor, stride, spatial })
     console.log(model ? 'Offline neural replay' : 'Offline training', sizes)
     let clock = waterOnly ? 9 : 6
-    for (const [sequence, split, start, hour] of runs) {
+    for (const [sequence, split, start, hour, stoneStart = 3.2] of runs) {
       // Preserve the time assigned to each camera even in a targeted run.
       if ((selected && !selected.includes(sequence)) || (model && split !== 'validation')) {
         for (let i = 0; i < frames; i++) clock += .033
@@ -305,7 +310,7 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
       const scores = []
       const stone = start.length === 5
       for (let frame = 0; frame < frames; frame++) {
-        const t = stone ? 3.2 + frame / 20 : clock
+        const t = stone ? stoneStart + frame / 20 : clock
         const pose = start.slice()
         if (sequence === 'pool-pan') {
           // Independent stationary view, followed by a slow turn.
@@ -329,6 +334,11 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
         await output.writeFile(JSON.stringify({ signature, shaderHash, sequence, sizes, frames, model: model.version, report,
           controlModel: comparison?.version, control }) + '\n')
         console.log('Neural replay', sequence, JSON.stringify(report.all))
+        if (stone) {
+          // A healthy total can consist almost entirely of stationary rock.
+          console.log('Exposed foam', report.foam?.pixels ?? 0, 'pixels,',
+            report.foam?.neuralReused ?? 0, 'reused,', report.foamEdge?.pixels ?? 0, 'mixed')
+        }
       } else console.log('History samples', sequence, split, count)
     }
   } finally {

@@ -508,3 +508,23 @@ test('parcel drag and mobility are cached only for the current solved cell and s
   assert.equal(bank.cellEpoch, 1)
   for (const p of bank.live) if (p.y === null) assert.equal(bank.cellStamp[p.cell], 1)
 })
+
+test('recycled parcels rejoin the flow with the same motion and forces as fresh ones', () => {
+  const used = channel()
+  used.feed()
+  used.bank.advance(used.pool, dt)
+  const old = new Set(used.bank.live)
+  used.model.depth.fill(0)
+  used.bank.advance(used.pool, dt)
+  assert.equal(used.bank.live.length, 0)
+  used.bank.reset()
+  const fresh = channel()
+  for (const { model, feed, bank, pool } of [used, fresh]) {
+    model.depth.fill(.04)
+    model.u.fill(.26)
+    feed()
+    bank.advance(pool, dt)
+  }
+  assert(used.bank.live.some(p => old.has(p)))
+  assert.deepEqual(used.bank.live, fresh.bank.live)
+})

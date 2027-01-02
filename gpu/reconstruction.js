@@ -97,6 +97,9 @@ const tileTaps = `  let offset=a-first;
   let c01=tileColor[p01];
   let c11=tileColor[p11];`
 
+// Neural spatial has a dedicated pipeline and always uses Advanced
+// history in encoded color. Let shader compilers discard the unused
+// profile paths there. The shared pipeline still switches at runtime.
 export function reconstructionSource(tiled = false, spatial = false) {
   return `
 struct Frame {
@@ -130,7 +133,7 @@ fn encode(c:vec3f)->vec3f {
   let l=clamp(c,vec3f(0.),vec3f(64.));
   return sqrt(l/(1.+l));
 }
-fn linearLight()->bool {return f.tracking.z>0.;}
+fn linearLight()->bool {return ${spatial ? 'false' : 'f.tracking.z>0.'};}
 fn seaOwns(probe:vec2i)->bool {
   return textureLoad(seaTags,probe,0).x==6u;
 }
@@ -182,7 +185,7 @@ fn filterSunGrid(c:vec3f, a:vec2i, edge:vec2i, scale:f32,
   let mean=encode(.25*(light(c00.rgb)+light(c10.rgb)+light(c01.rgb)+light(c11.rgb)));
   return mix(c,mean,.95*strength*(1.-smoothstep(.52,.65,scale)));
 }
-fn advanced()->bool {return f.tracking.y>0.;}
+fn advanced()->bool {return ${spatial ? 'true' : 'f.tracking.y>0.'};}
 fn viewDepth(d:f32)->f32 {
   return f.policy.x*f.policy.y/(f.policy.y+d*(f.policy.x-f.policy.y));
 }

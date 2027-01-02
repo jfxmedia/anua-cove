@@ -81,12 +81,18 @@ export async function samplesPerMap(count) {
         n = j * width + i
       return lerp(data[n], data[n + 1], data[n + width], data[n + width + 1], x - i, y - j) / 255
     }
-    // Hold out the rightmost fifth, leaving a guard band wider than a footprint.
+    // The palm atlas has an opaque strip down its right side. Hold out
+    // the bottom fifth there so validation includes leaflet edges. Keep
+    // the other splits and the guard band wider than a footprint.
+    const splitY = map === 'frond.webp'
+    const extent = splitY ? height : width
+    const split = Math.floor(0.8 * extent)
     for (let i = 0; i < count; ++i) {
-      const hold = i % 5 === 0,
-        split = Math.floor(0.8 * width)
-      const x = (hold ? split : 0) + 5 + random() * ((hold ? width - split : split) - 10)
-      const y = 5 + random() * (height - 10)
+      const hold = i % 5 === 0
+      const start = hold ? split : 0
+      const span = (hold ? extent : split) - start
+      const x = (splitY ? 0 : start) + 5 + random() * ((splitY ? width : span) - 10)
+      const y = (splitY ? start : 0) + 5 + random() * ((splitY ? span : height) - 10)
       const scale = 0.5 + 0.5 * random()
       const step = (1 + random()) / scale
       const u = random(),

@@ -156,6 +156,10 @@ if (process.env.SHORE_STAGES === '1') {
   for (const key of ['advance', 'spread', 'bank']) probe(sand.drift, key, 'drift.' + key)
   probe(sand.model, 'advance', 'model')
   probe(sand.trails, 'advance', 'trails')
+  // Nested timings. Pair forces belong to parcels, painting to resolve.
+  probe(sand.bank, 'advance', 'parcels')
+  if (sand.bank.pairs) probe(sand.bank.pairs, 'run', 'parcels.pairs')
+  probe(sand.trails, 'paint', 'trails.paint')
   for (const name of ['pool', 'spring']) {
     const basin = shore[name]
     for (const key of name === 'pool' ? ['boundary', 'whitewater', 'resolve'] : ['force', 'transport', 'surface'])

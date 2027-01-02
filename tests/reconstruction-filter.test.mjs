@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { weights } from '../gpu/reconstruction-weights.js'
-import { basis, diagonalFilter, fit, score, samplesPerMap } from '../tools/train-reconstruction.mjs'
+import { basis, diagonalFilter, fit, materialMaps, score, samplesPerMap } from '../tools/train-reconstruction.mjs'
 
 test('filter weights remain convex at knots and extreme user scales', () => {
   assert.equal(weights.length, 8)
@@ -16,6 +16,11 @@ test('filter weights remain convex at knots and extreme user scales', () => {
 
 test('fitted spatial filter beats bilinear on held-out material samples', async () => {
   const { train, validation } = await samplesPerMap(30000)
+  const perMap = validation.length / materialMaps.length
+  for (const [index, [name]] of materialMaps.entries()) {
+    const held = validation.slice(index * perMap, (index + 1) * perMap)
+    assert(held.some(s => Math.abs(s.bilinearError) > 1e-4), name + ' validation has no detail')
+  }
   const baseline = validation.reduce((sum, s) => sum + s.bilinearError ** 2, 0) / validation.length
   assert(score(validation, weights) < score(validation, Array(8).fill(0)))
   assert(score(validation, weights) < baseline)
