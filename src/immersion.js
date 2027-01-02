@@ -1,5 +1,9 @@
 import { pool } from './jungle-creek.js'
 
+// The projector also bounds the volume samples using these distances.
+export const shaftRange = 13
+export const shaftDepth = 2.25
+
 // Light reaching a submerged observer. Distances are in metres. Direct
 // illumination has already crossed the surface at the receiver.
 export const immersionGLSL = `
@@ -40,7 +44,7 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  // Integrate along the sight line, projecting along the refracted sun.
  vec3 beam=refract(-sun,vec3(0.,1.,0.),1./1.333);
  float facing=pow(max(0.,dot(ray,-beam)),3.);
- float dist=min(13.,path);
+ float dist=min(${shaftRange}.,path);
  // The enhanced mode resolves coloured shafts at twice the sample
  // density. Absorption is constant along each segment of the ray.
  int steps=studyOn?10:5;
@@ -57,7 +61,7 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  for(int j=0;j<steps;j++){
     float travel=spacing*(.5+float(j));
     vec3 pt=cameraPosition+ray*travel;
-    vec2 focus=pt.xz+beamSlope*max(0.,2.25+pt.y-datum);
+    vec2 focus=pt.xz+beamSlope*max(0.,${shaftDepth}+pt.y-datum);
     vec2 st=(focus-causticCenter+vec2(16.,21.))/vec2(32.,40.);
     float edge=max(abs(st.x-.5),abs(st.y-.5));
     // The square footprint has zero weight beyond the projector.

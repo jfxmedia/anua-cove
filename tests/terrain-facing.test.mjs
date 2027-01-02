@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { grid, series } from '../src/geometry.js'
+import { reflectedLens } from '../src/reflection.js'
 import { sceneryVisibility } from '../src/visibility.js'
-import { facingEnvelope, behindEnvelope, firstRetained, afterLastRetained } from '../src/terrain-facing.js'
+import { facingEnvelope, behindEnvelope } from '../src/terrain-facing.js'
 
 function planeSide(g, j, eye) {
   const p = g.attributes.position, i = g.index
@@ -62,37 +63,49 @@ function route() {
   }
   return { mesh, vis, draw }
 }
-test('only the primary perspective survey sheds backs; the same source reaches mirrored and sun passes', () => {
+function compareRuns(mesh, original, candidate, eye) {
+  // Each original run can lose either end or vanish altogether, even
+  // when it spans multiple 32-bit selection words. No splits or joins.
+  let removed = 0, c = 0
+  for (const [start,end] of original) {
+    let i = start
+    if (c < candidate.length && candidate[c][0] < end) {
+      const [a,b] = candidate[c++]
+      assert(a >= start && a < b && b <= end)
+      for (; i < a; i += 3) { assert(planeSide(mesh.geometry, i, eye) < -.075); removed++ }
+      i = b
+    }
+    for (; i < end; i += 3) { assert(planeSide(mesh.geometry, i, eye) < -.075); removed++ }
+  }
+  assert.equal(c, candidate.length)
+  return removed
+}
+
+test('each perspective survey trims against its own lens, leaving shadow and transformed draws intact', () => {
   const {mesh, vis, draw} = route()
   const eye = new T.PerspectiveCamera(65,.65,.035,1100)
-  let removed = 0
+  const mirror = eye.clone(), reflect = reflectedLens()
+  const removed = [0, 0, 0]
   for (const x of [-8,0,9]) {
     eye.position.set(x,1.55,0)
     eye.lookAt(x+1,0,-15)
     eye.updateMatrixWorld()
-    const original = draw(eye,0,T.DoubleSide)
-    const candidate = draw(eye,0,T.FrontSide)
-    let c=0
-    for (const [start,end] of original) {
-      let i=start
-      for (;c<candidate.length && candidate[c][0]<end;c++){
-        const [a,b]=candidate[c]
-        assert(a>=i && b<=end)
-        for (;i<a;i+=3){assert(planeSide(mesh.geometry,i,eye.position)<-.075);removed++}
-        i=b
-      }
-      for (;i<end;i+=3){assert(planeSide(mesh.geometry,i,eye.position)<-.075);removed++}
+    reflect(eye,mirror,x === 0 ? .55 : 0)
+    // The reflected pass runs first. Returning to the main camera must
+    // never use the reflected position, or the previous frame's lens.
+    for (const [cam,layer] of [[mirror,2],[eye,0]]) {
+      const original = draw(cam,layer,T.DoubleSide)
+      const candidate = draw(cam,layer,T.FrontSide)
+      removed[layer] += compareRuns(mesh,original,candidate,cam.position)
     }
-    assert.equal(c,candidate.length)
-    for (const layer of [1,2]) assert.deepEqual(draw(eye,layer,T.FrontSide),draw(eye,layer,T.DoubleSide))
+    assert.deepEqual(draw(eye,1,T.FrontSide),draw(eye,1,T.DoubleSide))
   }
-  assert(removed>100)
+  assert(removed[0] > 100 && removed[2] > 100)
   const ortho=new T.OrthographicCamera(-10,10,10,-10,.03,80)
   ortho.position.copy(eye.position);ortho.quaternion.copy(eye.quaternion);ortho.updateMatrixWorld()
-  assert.deepEqual(draw(ortho,0,T.FrontSide),draw(ortho,0,T.DoubleSide))
-  // A transformed model is not the immutable world-space survey.
+  for (const layer of [0,2]) assert.deepEqual(draw(ortho,layer,T.FrontSide),draw(ortho,layer,T.DoubleSide))
   mesh.position.x=.2;mesh.updateMatrixWorld()
-  assert.deepEqual(draw(eye,0,T.FrontSide),draw(eye,0,T.DoubleSide))
+  for (const layer of [0,2]) assert.deepEqual(draw(eye,layer,T.FrontSide),draw(eye,layer,T.DoubleSide))
   vis.dispose()
 })
 test('keep the single-span source path instead of opening a fragmented gather', () => {
@@ -110,16 +123,4 @@ test('keep the single-span source path instead of opening a fragmented gather', 
   for (let i=a; i<c; i+=3) assert(planeSide(mesh.geometry,i,eye.position)<-.075)
   for (let i=d; i<b; i+=3) assert(planeSide(mesh.geometry,i,eye.position)<-.075)
   vis.dispose()
-})
-
-test('range trimming keeps interior gaps and handles signed bit and word boundaries', () => {
-  const mask = new Uint32Array(4)
-  for (let i=0;i<128;i++) if (!(i===32 || i===61 || i===96)) mask[i>>>5] |= 1 << (i & 31)
-  for (let a=0;a<128;a+=3) for (let b=a+1;b<=128;b+=5) {
-    const retained = [32,61,96].filter(i=>i>=a && i<b)
-    const first = firstRetained(mask,a,b)
-    const end = afterLastRetained(mask,first,b)
-    assert.equal(first,retained[0]??b)
-    assert.equal(end,retained.length ? retained.at(-1)+1 : b)
-  }
 })
