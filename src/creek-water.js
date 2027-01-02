@@ -7,7 +7,7 @@ import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } fro
 import { markAtlas } from './shore-atlas.js'
 import { plungeVolume, plungeGLSL, plungeDensityGLSL, plumeWidth } from './plunge-air.js'
 import { flowFraction } from './rain-cycle.js'
-import { plungeReturn } from './plunge-return.js'
+import { minBedDepth, plungeReturn } from './plunge-return.js'
 
 // Between the coast surveys and the return films. The second, half-scale
 // chart keeps the steady current distinct from particle and wave velocity.
@@ -119,6 +119,7 @@ export function creekWater(atlas, seed) {
       const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
         vx: flowVelocity[k * 2], vz: flowVelocity[k * 2 + 1], jetX: 0, jetZ: 0, pressure: 0,
+        bedFlux: 0, bedMX: 0, bedMZ: 0, bedX: 0, bedZ: 0,
         rise: 0, downFlux: 0, returnFlux: 0, updraft: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
       cells.push(cell)
       wet[k] = cell
@@ -506,8 +507,10 @@ export function creekWater(atlas, seed) {
   // The published current map is the steady survey (also used by wakes).
   // Let visible pockets drift with the same short-lived impact momentum
   // as the pool film without repacking it. Fade to zero at a dry neighbour.
-  function jetDrift(x, z, out, submerged = false) {
-    if (!inside(x, z) || !wet[pixel(x, z)]) return false
+  function jetDrift(x, z, out, submerged = false, nearBed = submerged) {
+    if (!inside(x, z)) return false
+    const k = pixel(x, z), c = wet[k]
+    if (!c) return false
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
     const l = wet[i], r = wet[i + 1], s = wet[i + w], t = wet[i + w + 1]
@@ -519,6 +522,17 @@ export function creekWater(atlas, seed) {
       // Use the same footprint on either side of the turning flow.
       out.downFlux = interpolate(l?.downFlux ?? 0, r?.downFlux ?? 0, s?.downFlux ?? 0, t?.downFlux ?? 0, u, v)
       out.updraft = interpolate(l?.updraft ?? 0, r?.updraft ?? 0, s?.updraft ?? 0, t?.updraft ?? 0, u, v)
+      // Interpolate from the occupied cell outwards. No diagonal
+      // contribution can slip between two faces of a dry shelf.
+      out.bedX = out.bedZ = 0
+      if (!nearBed || column[k] < minBedDepth) return true
+      const dx = u < .5 ? 1 : -1, dz = v < .5 ? w : -w
+      const sideX = column[k + dx] >= minBedDepth && wet[k + dx]
+      const sideZ = column[k + dz] >= minBedDepth && wet[k + dz]
+      const corner = sideX && sideZ && wet[k + dx + dz]
+      const fx = min(u, 1 - u), fz = min(v, 1 - v)
+      out.bedX = interpolate(c.bedX, sideX?.bedX ?? 0, sideZ?.bedX ?? 0, corner?.bedX ?? 0, fx, fz)
+      out.bedZ = interpolate(c.bedZ, sideX?.bedZ ?? 0, sideZ?.bedZ ?? 0, corner?.bedZ ?? 0, fx, fz)
       return true
     }
     // Half the local curl turns the satellite caps with the swirl.
