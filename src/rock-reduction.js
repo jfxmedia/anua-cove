@@ -8,7 +8,6 @@
 // The old diagonals are b-d and c-e. Both layouts interpolate linearly,
 // so the largest difference is at a removed sample or an intersection
 // of a new diagonal with an old edge. All such crossings are midpoints.
-const limit = .002
 
 function discrepancy(array, a, b, c, d) {
   const i = a*3, j = b*3, k = c*3, l = d*3
@@ -18,7 +17,7 @@ function discrepancy(array, a, b, c, d) {
   return (x*x + y*y + z*z) * .25
 }
 
-export function reduceRocks({ position, normal, shade }, indices, clusters) {
+export function reduceRocks({ position, normal, shade }, indices, clusters, level = "coarse", limit = .002) {
   const out = new Uint16Array(indices.length)
   let used = 0
   function error(a,b,c,d) {
@@ -27,13 +26,12 @@ export function reduceRocks({ position, normal, shade }, indices, clusters) {
         discrepancy(shade.array,a,b,c,d) > .035**2) return Infinity
     return e
   }
-  for (const cluster of clusters) {
-    if (!cluster.page || cluster.page.w < 2) continue
-    const { w, h } = cluster.page
-    const begin = used
+  function reduce(indices, start, w, h) {
+    const out = new Uint16Array(w*h*6)
+    let used = 0
     let maximum = 0
     for (let j = 0; j+1 < h; j += 2) {
-      const row = cluster.start + j*w*6
+      const row = start + j*w*6
       // Two paths end at each column, retaining or removing its middle
       // sample. Keep the most removals, breaking ties by geometric error.
       let kept = 0, dropped = 0, keepCost = 0, dropCost = Infinity
@@ -79,14 +77,41 @@ export function reduceRocks({ position, normal, shade }, indices, clusters) {
       }
     }
     if (h%2) {
-      const end = cluster.start + cluster.count
+      const end = start + w*h*6
       out.set(indices.subarray(end - w*6, end),used)
       used += w*6
     }
-    const count = used-begin
+    return { indices: out.subarray(0,used), error: Math.sqrt(maximum) }
+  }
+  for (const cluster of clusters) {
+    if (!cluster.page || cluster.page.w < 2) continue
+    const { w, h } = cluster.page
+    const rowPair = reduce(indices, cluster.start, w, h)
+    let best = rowPair
+    // The survey alternates tight horizontal ribs and long, nearly flat
+    // runs. Rotate the parameter plane, choosing a second axis without
+    // discarding any edge vertices or increasing the permitted error.
+    const transposed = new Uint16Array(w*h*6)
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const k = cluster.start + (j*w+i)*6
+      const a = indices[k], b = indices[k+1], d = indices[k+2], e = indices[k+4]
+      transposed.set([a,d,b, d,e,b], (i*h+j)*6)
+    }
+    const colPair = reduce(transposed,0,h,w)
+    if (colPair.indices.length < best.indices.length ||
+        colPair.indices.length === best.indices.length && colPair.error < best.error) {
+      const a = colPair.indices
+      for (let i=0;i<a.length;i+=3) [a[i+1],a[i+2]] = [a[i+2],a[i+1]]
+      best = colPair
+    }
+    const count = best.indices.length
     // Do not store a second copy for patches with negligible savings.
-    if (count > .9*cluster.count) used = begin
-    else cluster.coarse = { start: begin, count, error: Math.sqrt(maximum) }
+    const previous = cluster.coarse?.count ?? cluster.count
+    if (count <= .9*previous) {
+      out.set(best.indices,used)
+      cluster[level] = { start: used, count, error: best.error }
+      used += count
+    }
   }
   return out.slice(0,used)
 }

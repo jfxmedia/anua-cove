@@ -4,6 +4,8 @@ import { rockHierarchy, rockPageWriter, pageVertices, pageIndices } from '../src
 // counters and priorities return asynchronously. The gather offsets never
 // leave the GPU. Use separate dispatches for a device-wide storage barrier.
 const header = 9
+const gatherGroup = 4
+const gatherLanes = 64 / gatherGroup
 const maxCores = 36
 const activePages = 48
 const slots = 2 * activePages
@@ -16,11 +18,15 @@ struct View {
   counts:vec4u,
   forward:vec4f,
   cores:array<Box,${maxCores}>,
+  projectionBound:vec4f,
 }
 struct Cluster {
   bounds:Box,
   root:vec2u,
   coarse:vec2u,
+  distant:vec2u,
+  distantError:f32,
+  pad:f32,
 }
 struct Draw {
   indices:atomic<u32>, instances:u32, first:u32, vertex:i32, base:u32,
@@ -61,6 +67,7 @@ fn choose(@builtin(global_invocation_id) id:vec3u) {
   let p=c.bounds.centre.xyz;
   let radius=c.bounds.extent.xyz;
   let wasCoarse=draw.data[n+i]==c.coarse.y;
+  let wasDistant=draw.data[n+i]==c.distant.y;
   draw.data[i]=0u;
   draw.data[n+i]=0u;
   for(var j=0u; j<6u; j++){
@@ -87,6 +94,10 @@ fn choose(@builtin(global_invocation_id) id:vec3u) {
       span=vec2u(view.counts.w+(page>>16u)*${pageIndices}u,page&65535u);
       atomicAdd(&draw.refined,1u);
     }
+  }else if(c.distant.y!=0u && z>4. &&
+           c.distantError*pixels*view.projectionBound.x<select(.45,.49,wasDistant)){
+    span=c.distant;
+    atomicAdd(&draw.simplified,1u);
   }else if(c.coarse.y!=0u && z>1.6 && c.bounds.centre.w*pixels<select(.45,.49,wasCoarse)){
     span=c.coarse;
     atomicAdd(&draw.simplified,1u);
@@ -101,11 +112,15 @@ fn gather(@builtin(workgroup_id) id:vec3u, @builtin(local_invocation_index) lane
   let n=view.counts.x;
   // A span always contains whole triangle pairs. Copy two 16-bit
   // indices per storage word. The indirect count is still in indices.
-  let length=draw.data[n+id.x]>>1u;
+  // Four neighbouring spans share a workgroup. On a mobile GPU a
+  // rejected span no longer ties up 64 lanes by itself.
+  let cluster=id.x*${gatherGroup}u+lane/${gatherLanes}u;
+  if(cluster>=n){return;}
+  let length=draw.data[n+cluster]>>1u;
   if(length==0u){return;}
-  let src=draw.data[2u*n+id.x]>>1u;
-  let dst=draw.data[3u*n+id.x]>>1u;
-  for(var k=lane; k<length; k+=64u){visible[dst+k]=source[src+k];}
+  let src=draw.data[2u*n+cluster]>>1u;
+  let dst=draw.data[3u*n+cluster]>>1u;
+  for(var k=lane%${gatherLanes}u; k<length; k+=${gatherLanes}u){visible[dst+k]=source[src+k];}
 }`
 
 // Keep hot pages, including a small priority bias for existing residents.
@@ -198,9 +213,10 @@ export function springClusters(device, rock, reserve, buffer) {
           mesh.geometry.drawRange.count <= 3 || mesh.material.transparent ||
           !mesh.material.depthWrite || !mesh.material.depthTest) return false
       const p = camera.position
-      if ((p.x-14.7)**2 + (p.y-1.4)**2 + (p.z-22)**2 > 14**2) return false
+      if ((p.x-14.7)**2 + (p.y-1.4)**2 + (p.z-22)**2 > 14**2 &&
+          mesh.geometry.drawRange.count <= 36000) return false
       state ??= allocate(device, programs, tree, buffer)
-      state.select(camera, frustum, height, begin())
+      state.select(camera, frustum, height, begin)
       return true
     },
     feedback(commands) { state.feedback(commands) },
@@ -214,23 +230,28 @@ export function springClusters(device, rock, reserve, buffer) {
 }
 
 function allocate(device, [choose, gather], tree, buffer) {
-  const { clusters, cores, indices, coarse } = tree
+  const { clusters, cores, indices, coarse, distant } = tree
   const n = clusters.length
   const cache = pageCache(), page = rockPageWriter(tree)
-  const info = new Float32Array(n * 12), fields = new Uint32Array(info.buffer)
+  const info = new Float32Array(n * 16), fields = new Uint32Array(info.buffer)
   for (let i = 0; i < n; i++) {
     const c = clusters[i]
-    putBox(info, i*12, c.box)
-    info[i*12+7] = c.error
-    fields[i*12+8] = c.start
-    fields[i*12+9] = c.count
+    putBox(info, i*16, c.box)
+    info[i*16+7] = c.error
+    fields[i*16+8] = c.start
+    fields[i*16+9] = c.count
     if (c.coarse) {
-      info[i*12+3] = c.coarse.error
-      fields[i*12+10] = indices.length + c.coarse.start
-      fields[i*12+11] = c.coarse.count
+      info[i*16+3] = c.coarse.error
+      fields[i*16+10] = indices.length + c.coarse.start
+      fields[i*16+11] = c.coarse.count
+    }
+    if (c.distant) {
+      fields[i*16+12] = indices.length + coarse.length + c.distant.start
+      fields[i*16+13] = c.distant.count
+      info[i*16+14] = c.distant.error
     }
   }
-  const view = new Float32Array(36 + maxCores * 8), counts = new Uint32Array(view.buffer, 112, 4)
+  const view = new Float32Array(40 + maxCores * 8), counts = new Uint32Array(view.buffer, 112, 4)
   counts[0] = n
   const init = new Uint32Array(header)
   init[1] = 1
@@ -241,7 +262,7 @@ function allocate(device, [choose, gather], tree, buffer) {
   const meta = make(info.length, input)
   // Keep the page table after the static and streamed index words.
   // Updating it leaves the immutable bounds and span table untouched.
-  const firstPage = indices.length + coarse.length
+  const firstPage = indices.length + coarse.length + distant.length
   const table = (firstPage + slots * pageIndices) / 2
   counts[2] = table
   counts[3] = firstPage
@@ -257,10 +278,11 @@ function allocate(device, [choose, gather], tree, buffer) {
   const queue = device.queue
   queue.writeBuffer(source, 0, indices)
   queue.writeBuffer(source, indices.byteLength, coarse)
+  if (distant.length) queue.writeBuffer(source, indices.byteLength + coarse.byteLength, distant)
   queue.writeBuffer(meta, 0, info)
   const sizes = new Uint16Array(slots)
   const published = new Uint32Array(n), next = new Uint32Array(n)
-  const stats = { clusters: n, roots: indices.length/3, uploaded: 0, evicted: 0, samples: 0 }
+  const stats = { clusters: n, roots: indices.length/3, uploaded: 0, evicted: 0, samples: 0, selections: 0, reused: 0 }
   function write(id, slot, old) {
     const data = page(clusters[id], slot)
     for (const { attribute, data: values } of data.fields) {
@@ -276,10 +298,12 @@ function allocate(device, [choose, gather], tree, buffer) {
   let refresh = false
   const last = new Float32Array(16).fill(Infinity)
   let dirty = true, scale = 0, horizontal = 0
+  const previousView = new Float32Array(view.length).fill(NaN)
+  let validSelection = false
   return {
     stats,
     get pending() { return pending },
-    select(camera, frustum, height, pass) {
+    select(camera, frustum, height, begin) {
       const eye = camera.position, lens = camera.projectionMatrix.elements
       for (let i = 0; i < 6; i++) {
         const p = frustum.planes[i]
@@ -298,10 +322,19 @@ function allocate(device, [choose, gather], tree, buffer) {
       view[35] = camera.near
       let count = 0
       for (const { box, outer } of cores) {
-        if (outer.distanceToPoint(eye) <= guard || count >= maxCores) continue
+        // A solid entirely outside the current pyramid cannot intercept a
+        // visible ray beyond its near rectangle. Reduce the per-cluster
+        // loop before submitting the remaining certified blockers.
+        if (outer.distanceToPoint(eye) <= guard || count >= maxCores ||
+            !frustum.intersectsBox(box)) continue
         putBox(view, 36 + 8*count++, box)
       }
       counts[1] = count
+      // New far LOD includes off-axis perspective enlargement and the
+      // maximum perturbation of depth by a 4 mm displacement.
+      view[36+maxCores*8] = Math.hypot(1,
+        (1+Math.abs(lens[8])) / Math.abs(lens[0]),
+        (1+Math.abs(lens[9])) / Math.abs(lens[5])) / (1-.004/4.)
       const pose = camera.matrixWorld.elements
       // Discard old-camera work on a cut, including a pending readback.
       // The previous geometry can still be reused after fresh feedback.
@@ -311,6 +344,7 @@ function allocate(device, [choose, gather], tree, buffer) {
         cache.cancel()
         skip = 0
       }
+      let changed = false
       const uploads = cache.stream(write)
       if (uploads || refresh) {
         stats.uploaded += uploads
@@ -323,7 +357,7 @@ function allocate(device, [choose, gather], tree, buffer) {
         if (next.some((value,i) => published[i] !== value)) {
           published.set(next)
           queue.writeBuffer(source, table*4, published)
-          dirty = true
+          changed = dirty = true
         }
       }
       if (scale !== view[27] || horizontal !== lens[0] || pose.some((v,i) => Math.abs(last[i]-v) > .002)) {
@@ -332,13 +366,32 @@ function allocate(device, [choose, gather], tree, buffer) {
         horizontal = lens[0]
         dirty = true
       }
-      queue.writeBuffer(params, 0, view, 0, 36 + count*8)
+      // Only exact shader inputs are reusable. Compare the packed values
+      // consumed by choose, including off-centre planes and all active
+      // blockers. Never extrapolate a stale occlusion decision.
+      const length = view.length
+      if (validSelection && !changed) {
+        let same = true
+        for (let i = 0; i < length; i++) if (view[i] !== previousView[i]) {
+          same = false
+          break
+        }
+        if (same) {
+          stats.reused++
+          return
+        }
+      }
+      previousView.set(view)
+      validSelection = true
+      stats.selections++
+      const pass = begin()
+      queue.writeBuffer(params, 0, view, 0, length)
       queue.writeBuffer(args, 0, init)
       pass.setPipeline(choose)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(Math.ceil(n/64))
       pass.setPipeline(gather)
-      pass.dispatchWorkgroups(n)
+      pass.dispatchWorkgroups(Math.ceil(n/gatherGroup))
     },
     draw(pass) {
       pass.setIndexBuffer(output, 'uint16')

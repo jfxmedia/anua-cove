@@ -88,7 +88,7 @@ test('every blocker is wholly inside its own capped block with room for the stro
   for (const [i,{ start, rows, cols }] of closed.entries()) {
     const cap = (cols-2)*3
     for (const { box } of tree.cores.slice(i*3, i*3+3)) {
-      const expanded = box.clone().expandByScalar(.0021)
+      const expanded = box.clone().expandByScalar(.0041)
       box.getCenter(origin)
       origin.y += .000007
       origin.z += .000019
@@ -155,31 +155,37 @@ function sampleStrip(indices, page, first, stride, field) {
 }
 
 test('distant rock patches retain their boundaries, geometric error and wet material limits', () => {
-  let saved = 0
+  let saved = 0, distantSaved = 0
   for (const c of tree.clusters) {
     assert.equal(c.start%2,0)
     assert.equal(c.count%2,0)
-    if (!c.coarse) continue
-    const { start, count, error } = c.coarse
-    assert.equal(start%2,0)
-    assert.equal(count%2,0)
-    const root = tree.indices.subarray(c.start,c.start+c.count)
-    const coarse = tree.coarse.subarray(start,start+count)
-    assert.deepEqual(boundary(root),boundary(coarse))
-    assert(error <= .002 && count < c.count)
-    saved += (c.count-count)/3
-    const stride = root[1]-root[0]
-    for (const [key,limit] of [['position',error],['normal',.085],['shade',.035]]) {
-      const values = attributes[key].array
-      const before = sampleStrip(root,c.page,root[0],stride,values)
-      const after = sampleStrip(coarse,c.page,root[0],stride,values)
-      for (let i = 0; i < before.length; i+=3) {
-        const distance = Math.hypot(before[i]-after[i],before[i+1]-after[i+1],before[i+2]-after[i+2])
-        assert(distance <= limit+1e-8, key)
+    for (const key of ['coarse','distant']) {
+      if (!c[key]) continue
+      const { start, count, error } = c[key]
+      assert.equal(start%2,0)
+      assert.equal(count%2,0)
+      const root = tree.indices.subarray(c.start,c.start+c.count)
+      const coarse = tree[key].subarray(start,start+count)
+      assert.deepEqual(boundary(root),boundary(coarse))
+      assert(error <= (key === 'coarse' ? .002 : .004) && count < c.count)
+      if (key === 'coarse') saved += (c.count-count)/3
+      else {
+        assert(count <= .9 * (c.coarse?.count ?? c.count))
+        distantSaved += ((c.coarse?.count ?? c.count)-count)/3
+      }
+      const stride = root[1]-root[0]
+      for (const [key,limit] of [['position',error],['normal',.085],['shade',.035]]) {
+        const values = attributes[key].array
+        const before = sampleStrip(root,c.page,root[0],stride,values)
+        const after = sampleStrip(coarse,c.page,root[0],stride,values)
+        for (let i = 0; i < before.length; i+=3) {
+          const distance = Math.hypot(before[i]-after[i],before[i+1]-after[i+1],before[i+2]-after[i+2])
+          assert(distance <= limit+1e-8, key)
+        }
       }
     }
   }
-  assert(saved > 7000)
+  assert(saved > 7900 && distantSaved > 3500)
   assert(tree.indices instanceof Uint16Array && tree.coarse instanceof Uint16Array)
 })
 
