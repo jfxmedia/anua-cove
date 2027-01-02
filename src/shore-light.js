@@ -44,7 +44,7 @@ float filmShade(float cover,float height,vec2 slope,vec3 light,float visibility,
  // A steep neighbour cannot darken an open hole. Where the sand
  // already receives the shadow, only a raised stack adds shelter.
  float shade=cover*(.19+(.17+.26*lee)*volume);
- float shelter=volume*mix(.14,.60,smoothstep(.006,.020,height));
+ float shelter=volume*mix(.10,.25,smoothstep(.006,.020,height));
  return sunlit*mix(1.,shelter,projected)*min(.44,shade);
 }
 `
@@ -85,10 +85,11 @@ float filmTransmission(vec2 film,float body,float packing,float breaker,float we
  // Both the wall and the rounded crown come from the moving film.
  // Fine edges admit more direct light than the high junctions.
  float wall=film.x*mix(.16+.24*film.y,1.,body);
- // Air integrated over the water column can saturate body even for
- // one perforated film. Reserve strong extinction for stacked bubbles.
- float screen=wall*mix(.16,.72,smoothstep(.32,.86,packing));
- float trapped=wall*breaker*(.12+.22*packing);
+ // Even one thin wall can fill a pixel. Keep most of its sunlight
+ // until overlapping layers close the windows. The packed lip still
+ // returns scattered light to the sand, even at maximum breaking.
+ float screen=wall*mix(.08,.52,smoothstep(.42,.94,packing));
+ float trapped=wall*breaker*(.08+.16*packing);
  float blocked=screen+(1.-screen)*trapped;
  return 1.-blocked*wet*smoothstep(.06,.24,lightY);
 }

@@ -1219,11 +1219,12 @@ void main(){
  trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055 && submergedOpacity<.055;
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
- // A clear swell still shades the water directly below its face.
+ // The face already changes transmission, sky reflection and scattering.
+ // Its rise alone cannot cast a second shadow over the composite.
  if(waterDepth>=.68 && column>=.13 && thickness>=.30 && edge>=.28 &&
     pool==0. && channel==0. && history.g==0. && breaking==0. && collision==0. &&
     cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
-   gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
+   gl_FragColor=finishWater(water,here);
    if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
    else if(sunPeak)gl_FragColor.a=254./255.;
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
@@ -1234,7 +1235,7 @@ void main(){
  // omit the drifting surface blanket, cap relief and trapped pockets.
  float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
  sheet=max(sheet,min(1.,toe.z+toe.w));
- water=mix(bottom,water*(1.-.42*faceWindow),sheet);
+ water=mix(bottom,water,sheet);
  gl_FragColor=finishWater(water,here);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
  #else
@@ -1560,7 +1561,6 @@ void main(){
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  vec2 capDx=dFdx(carried.xy),capDy=dFdy(carried.xy);
  if(clearColumn){
-   water*=1.-(.42-.21*intact)*faceWindow;
    gl_FragColor=finishWater(water,here);
    if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
    else if(sunPeak)gl_FragColor.a=254./255.;
@@ -1789,10 +1789,9 @@ void main(){
  float cover=max(pocketAlpha,mix(max(wallAlpha,rimAlpha),rimAlpha+(1.-rimAlpha)*wallAlpha,webWeight));
  float projected=beachFlow*(1.-channel)*(1.-smoothstep(.14,.42,column));
  float shade=filmShade(cover,webHeight,ridgeSlope,sun,vis,projected);
- // The short contact shadow belongs under the surviving foam.
- float contact=.38*toe.w*cover;
- water-=transmitted*mix(shade,1.,contact);
- water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
+ // The toe is already in the projected lip and the seated rim. A
+ // separate contact stripe would survive even in the shade of a rock.
+ water-=transmitted*shade;
  water=wallOverSheet(bottom,water,white,sheet,wallAlpha);
  water=mix(water,caps,rimAlpha);
  water=mix(water,white+ivory*pocketLight,pocketAlpha);
