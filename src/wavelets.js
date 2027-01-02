@@ -418,7 +418,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     if (time === frameTime) return
     if (time < frameTime) reset()
     atFalls = plunge && eye && activeCascade(swash.creek.cascade, eye)
-    wake.follow(player, time)
+    wake.follow(player, time, swash.creek?.contactPose)
     // Scroll by whole cells only on solver ticks. The old state is read
     // at its original world coordinates, including across a page crossing.
     if (eye && (clock === null || clock + dt <= time + 1e-7)) {

@@ -11,6 +11,23 @@ vec2 riverTrace(vec2 speed,float spin,float age){
  return age*(along*speed-across*vec2(-speed.y,speed.x));
 }
 
+vec2 riverTuft(vec2 p,vec2 axis,float shear,vec2 eddies){
+ // Project about each parcel rather than world zero so a small turn
+ // never sweeps distant foam across the grid. A fixed oblique chart
+ // avoids axis-aligned noise; velocity biases the local displacement.
+ vec2 shift=eddies+shear*dot(eddies,axis)*axis;
+ return mat2(1.57,1.21,-1.21,1.57)*(p+.13*shift);
+}
+
+float riverFroth(float air,float amount,float density,float pixel){
+ float supply=clamp(air*amount,0.,1.);
+ // Keep broad openings through thin wisps, fill the aerated core.
+ // At distance converge on mean coverage rather than thresholding mips.
+ float clump=smoothstep(.015,.26,density+.30*supply);
+ float cover=mix(.12+.88*clump,.86,smoothstep(.009,.039,pixel));
+ return supply*cover;
+}
+
 // Local short gravity-capillary waves, lengths 6–21 cm. Frequencies
 // approximate sqrt(g*k + surfaceTension/density*k^3) in deep water.
 // The two material coordinates exchange weight at zero contribution.
@@ -74,7 +91,15 @@ float riverHit(vec3 eye,vec3 dir,float here,float pixel,inout float distance,out
  if(min(hit.x,hit.y)<=0.||max(hit.x,hit.y)>=1.||dir.z>=-.12)return 0.;
  // A single correction in eye depth. Avoid hopping to a distant
  // receiver through a gap between a lodged log and the bank.
- float residual=bedDepth(ivec2(hit*size))+target.z;
+ // Subpixel pilot on sloping gravel. Interpolate projected depth
+ // before linearizing; never interpolate across a bank silhouette.
+ vec4 pilot=textureGather(depth,hit,0);
+ vec2 f=fract(hit*size-.5);
+ float nearZ=eyeDistance(min(min(pilot.x,pilot.y),min(pilot.z,pilot.w)));
+ float farZ=eyeDistance(max(max(pilot.x,pilot.y),max(pilot.z,pilot.w)));
+ if(nearZ<=here || farZ-nearZ>.025+3.*pixel)return 0.;
+ float z=mix(mix(pilot.w,pilot.z,f.x),mix(pilot.x,pilot.y,f.x),f.y);
+ float residual=eyeDistance(z)+target.z;
  float delta=residual/(-dir.z);
  if(abs(delta)>.065+.37*distance)return 0.;
  distance+=delta;

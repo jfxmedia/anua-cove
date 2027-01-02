@@ -1,3 +1,4 @@
+import { streamAirGLSL } from './stream-air.js'
 import { upperWater } from './upper-water.js'
 import { rapidSpray } from './rapid-spray.js'
 import { brinkFoldGLSL, brinkLightGLSL } from './brink.js'
@@ -222,6 +223,7 @@ uniform highp sampler2DArray currentMap,rockFlow;
 // halfway through. The strand threshold turns that into a visible pulse.
 // Preserve the channel means of foam.png and normalize the two weights.
 ${filmBlendGLSL}
+${streamAirGLSL}
 vec3 foamBlend(vec3 f,vec3 g,float weight,float gain){
  const vec3 mean=vec3(.5115,.3337,.5583);
  return clamp(mean+(mix(f,g,weight)-mean)*gain,0.,1.);
@@ -1377,12 +1379,12 @@ void main(){
    wallLight*=(.74+.21*bubbles+.098*f.g+.061*f.r)*(1.+.113*rippleEdge+.26*detail*(cellular-.37));
    foam*=1.-faceWindow*(.96-.19*spill);
    foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
-   foam*=1.-.985*headwater;
+
    // Clear spring water suppresses sea foam, but newly entrained air
    // still scatters the light for a few moments behind a passing body.
    vec2 trace=p-.16*shear+.021*a+.036*rebound;
    float texelSpan=pixelWidth*foamWidth();
-   if(entrained>.003){
+   if(entrained>.003 && headwater<1.){
      // Filter the smallest air pockets to their screen footprint. Broader
      // folds follow the advected field and the measured current on the bed.
      vec3 beads=foamAt(trace*1.16,clamp(log2(max(1.,texelSpan)),.0,5.)).rgb;
@@ -1428,7 +1430,9 @@ void main(){
    // A crossing feeds the same travelling cells as the wall below.
    // Independent short-lived rims here would fill their openings twice.
    float foamFold=bow*(.48+.52*fragments);
-   foam=max(foam,foamFold);
+   // Fade seawater lace out before computing its height, cap shading
+   // and opacity. Freshwater has its own carried air below.
+   foam=max(foam,foamFold)*(1.-headwater);
    wallLight+=foamFold*vec2(.22,.44);
    nearFilm=1.-smoothstep(.0025,.009,cellPixel);
    fringe=0.;density=0.;windowCover=0.;
@@ -1704,6 +1708,19 @@ void main(){
    facet=lipLight(facet,foot,lipFace,roll*toe.z,-dot(toe.xy,sun.xz));
    bounce=.18*min(bottom,fill+ivory)*foot;
  }
+ // The stream tracer and the wake are real air sources, not masks
+ // painted onto every fast slope. The plunge tracer is resolved separately.
+ if(headwater>0. && foamAmount>0.){
+   float carriedAir=stream.a*(1.-upstream);
+   if(max(entrained,carriedAir)>.003){
+     float turn=sat(3.*length(rebound)+.46*length(shear));
+     float bubblesHere=streamAir(entrained,churn,carriedAir,column,f.r,microFilm.r,turn);
+     float wakeFilm=headwater*sat(foamAmount)*bubblesHere;
+     float share=max(0.,wakeFilm-foam)/max(.001,wakeFilm);
+     wallLight=mix(wallLight,vec2(.89+.14*turn,.78+.18*turn),share);
+     foam=max(foam,wakeFilm);
+   }
+ }
  // Composite the plume after the beach film. It has its own moving
  // surface bubbles, so neither the tiling cell walls nor their height
  // and opacity belong in this layer. Let the disturbed slopes break
@@ -1723,9 +1740,8 @@ void main(){
    float liftedAir=rise*smoothstep(.045,.44,cloud);
    float vented=liftedAir*plunge*(.60+.40*fold);
    film+=(1.-film)*.64*vented;
-   // Resolve small bubble walls in the upwelling fringe even without
-   // the optional 3D suds. The advected atlas already has filtered caps.
-   float capsHere=smoothstep(.31,.68,.64*microFilm.g+.36*bubbles);
+   // Pressure lifts a broken patch, not a repeating wall network.
+   float capsHere=smoothstep(.34,.69,.77*microFilm.r+.23*f.r+.08*boil);
    film+=(1.-film)*vented*(.16+.46*capsHere);
    // Pull openings through the bubbly layer on the backs of the
    // folds. The submerged haze is still visible through each gap.

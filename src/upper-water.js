@@ -12,7 +12,6 @@ import { waterShelterGLSL, reflectionGLSL } from './reflection.js'
 import { resolveLight } from './light-field.js'
 import { refractionGLSL } from './refraction.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
-import { bubblePatchGLSL } from './foam-relief.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { riverBedGLSL, streamLensGLSL } from './upper-optics.js'
@@ -106,7 +105,11 @@ void main(){
  // pressure varies with the rotating wake instead of the incoming jet.
  float advance=smoothstep(-.01,.15,-dot(stream.xy,channel.xy)/max(.0001,length(channel.xy)));
  float heave=breaking*advance*rapidHeave(section.z,speed,t);
- float pulse=.006*abs(reach.z)*sin(4.18*(section.z+t)+reach.z);
+ // Convert the head lost where a returning eddy opposes the jet to
+ // local run-up. An accelerating shoulder draws down. Jump rollers
+ // already have their own curl, so avoid counting them twice.
+ float opposed=-dot(stream.xy*speed,turn.xy)-.5*dot(turn.xy,turn.xy);
+ float pulse=clamp(.041*opposed,-.013,.021)*(1.-turn.z)*smoothstep(0.,.08,column);
  // The existing grade supplies the rise. Roll the thin aerated crest
  // back toward the incoming shallow tongue and shade the moving face.
  float curl=turn.z*min(.037,.23*column)*(.73+.27*sin(17.4*section.z-8.7*t));
@@ -121,14 +124,15 @@ void main(){
  }else pos.y+=stream.z*creekScale+wave.z*wet+chop-drop;
  current=vec4(stream.xy*speed+(wake.xy+turn.xy)*wet,column,section.z);
  float foam=min(1.,section.x*supply+.56*turn.z+.82*turn.w);
- white=vec4(foam,breaking,wave.xy*wet);
+ // The local solve entrains air with or without cosmetic spray.
+ white=vec4(max(foam,.78*wake.z*wet),breaking,wave.xy*wet);
  float canopy=max(waterShelter(pos).x,forestClimate(pos.xz).r*.92);
- weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,max(wake.z,wake.w))*wet,wet);
+ weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,wake.w)*wet,wet);
  cloudBeam=cloudLight(pos);
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
 
-export const upperFragment = first + resolveLight + reflectionGLSL + seaMapsGLSL + bubblePatchGLSL +
+export const upperFragment = first + resolveLight + reflectionGLSL + seaMapsGLSL +
   waterMotionGLSL + meshGLSL + `
 uniform vec2 size,clip;
 uniform vec3 clearSun;
@@ -172,7 +176,8 @@ void main(){
  float column=current.z;
  vec2 velocity=current.xy;
  float speed=length(velocity);
- float turbulence=white.y;
+ // A foot or submerged log can agitate clear water before it aerates.
+ float turbulence=max(white.y,.68*weather.z);
  // Two staggered, locally back-traced samples. Rewind each only while
  // its weight is zero, limiting stretching where the jet turns sharply.
  float clock=t*1.87+.085*current.w;
@@ -184,14 +189,21 @@ void main(){
  vec2 pa=pos.xz-driftA;
  vec2 pb=pos.xz-driftB+vec2(.41,.27);
  float lod=log2(max(1.,footprint*foamWidth()));
- vec2 folds=mix(chopAt(pa*.93,lod).rg,chopAt(pb*.93,lod).rg,blend)-.5;
+ // Reuse both packed slope fields. The original folds turn the ray; the
+ // second slope field roughens the disturbed lanes only.
+ vec4 slopeA=chopAt(pa*.93,lod)-.5;
+ vec4 slopeB=chopAt(pb*.93,lod)-.5;
+ float norm=inversesqrt(1.-2.*blend*(1.-blend));
+ vec4 folds=mix(slopeA,slopeB,blend)*norm;
  // Short waves fade in shallow margins. The slower, rotating water
  // behind a stone can still hold a packet after the jet has passed.
  float energy=smoothstep(.003,.084,column)*(.21+.45*min(1.2,speed)+.47*turbulence+.19*abs(reach.z));
  vec2 ripple;
  vec3 curvature;
  riverLens(pos.xz,driftA,driftB,blend,t,footprint,energy,ripple,curvature);
- vec2 tilt=folds*(.019+.069*min(1.6,speed)+.29*turbulence)+white.zw-ripple;
+ // Break up the coherent wave trains in aerated water, not in glides.
+ vec2 tilt=folds.xy*(.019+.069*min(1.6,speed)+.21*turbulence)+white.zw
+          +folds.zw*(.36*turbulence+.12*abs(reach.z))-ripple*(1.-.47*turbulence);
  if(rain>.005)tilt+=rainRipples(pos.xz,rain);
  tilt+=rockMeniscus(dx.xz,dy.xz,gapSlope,gap,column,column);
  vec3 n=normalize(face+vec3(tilt.x,0.,tilt.y));
@@ -277,24 +289,24 @@ void main(){
  float gloss=mix(380.,61.,min(1.,turbulence+.2*speed));
  float highlight=pow(sat(dot(ray,sun)),gloss)*(.026*gloss);
  water=mix(water,reflection,fresnel)+sunlit*highlight;
- float airSupply=max(white.x,.54*turbulence);
+ float airSupply=max(white.x,.54*white.y);
  if(particleEffects)airSupply=max(airSupply,.78*weather.z);
  float froth=0.;
  if(airSupply>.002 && foamAmount>0.){
-   vec3 film=mix(foamAt(pa*.87,lod).rgb,foamAt(pb*.87,lod).rgb,blend);
-   float thread=smoothstep(.21,.63,.58*film.g+.42*film.r);
-   float open=1.-smoothstep(.12,.52,film.b);
-   froth=sat(airSupply*foamAmount*(.34+.96*thread+.29*open));
-   float close=1.-smoothstep(.0018,.008,footprint);
-   float rim=0.;
-   if(close>.0){
-     vec4 left=bubbleAt(bubbleUV(pa),bubbleLod(footprint));
-     vec4 right=bubbleAt(bubbleUV(pb),bubbleLod(footprint));
-     vec2 caps=mix(bubbleSection(left,footprint),bubbleSection(right,footprint),blend);
-     rim=caps.y*close;
-     froth=mix(froth*(1.-.63*close*caps.x),min(1.,airSupply*1.78),rim);
-   }
-   vec3 foam=(sky*(.74+.28*rim)+sunlit*(.18+.68*sat(dot(n,sun))+.24*rim))*vec3(.91,.97,.94);
+   // The green and blue beach channels encode cell edges and pores.
+   // Use only red (fractal density). Stretch fragments along the local
+   // current, not a fixed world axis. Warp each trace independently so
+   // a rewinding sample cannot tug the other one across the surface.
+   vec2 axis=velocity/max(.38,speed);
+   float shear=.51*smoothstep(.25,1.65,speed);
+   vec2 ua=riverTuft(pa,axis,shear,slopeA.zw);
+   vec2 ub=riverTuft(pb,axis,shear,slopeB.zw);
+   float density=mix(foamAt(ua,lod+1.).r,foamAt(ub,lod+1.).r,blend);
+   froth=riverFroth(airSupply,foamAmount,(density-.51)*norm,footprint);
+   // Only the tips of dense, sunward clumps catch the light. No rim
+   // overlay in clear windows, even with the camera at the waterline.
+   float tip=froth*smoothstep(.03,.21,dot(folds.zw,sun.xz));
+   vec3 foam=(sky*.83+sunlit*(.18+.68*sat(dot(n,sun))+.32*tip))*vec3(.91,.97,.94);
    water=mix(water,foam,min(.97,froth)*weather.w);
  }
  // Keep fast foam, glints and changing silhouettes reactive. Reproject
