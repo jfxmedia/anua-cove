@@ -19,7 +19,8 @@ const vertex =
   `
 attribute vec4 anchor,film;
 uniform vec2 size;
-varying vec3 point,shelter,cap;
+varying vec3 point,shelter;
+varying vec4 cap;
 varying vec4 state;
 void main(){
  vec2 p=anchor.xz+position.xz*anchor.w;
@@ -29,10 +30,10 @@ void main(){
  float depth=cell.b*3.2-.52;
  float lift=wave.w*smoothstep(.001,.013,wave.z);
  y+=wave.z*smoothstep(.006,mix(.084,.031,lift),depth);
- float bulge=.48+.28*film.y+.16*film.z;
+ float bulge=(.48+.28*film.y+.16*film.z)*(1.-.78*film.w);
  point=vec3(p.x,y+.0005+position.y*anchor.w*bulge,p.y);
  shelter=waterShelter(anchor.xyz);
- cap=position;
+ cap=vec4(position,film.w);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
  float pixels=abs(size.y*projectionMatrix[1][1])*anchor.w/max(.01,gl_Position.w);
  state=vec4(film.x*smoothstep(.003,.032,depth),film.y,bulge,pixels);
@@ -44,10 +45,13 @@ const fragment =
   `
 uniform sampler2D depth;
 uniform float foamAmount;
-varying vec3 point,shelter,cap;
+varying vec3 point,shelter;
+varying vec4 cap;
 varying vec4 state;
 void main(){
  float amount=state.x*sat(foamAmount);
+ // The top tears open first. Leave a wet rim as the dome collapses.
+ if(cap.w>0.)amount*=1.-smoothstep(.96,1.08,cap.y+1.08*cap.w);
  if(amount<.006 || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
  vec3 eye=normalize(cameraPosition-point);
  vec3 n=normalize(vec3(cap.x,cap.y/state.z,cap.z));
@@ -108,7 +112,7 @@ export function raftSurface(scene, params, creek, field = rockRafts(creek)) {
     let count = 0
     for (const p of active) {
       anchor.setXYZW(count, p.x, p.y, p.z, p.radius)
-      film.setXYZW(count++, p.alpha, p.pack, p.seed, 0)
+      film.setXYZW(count++, p.alpha, p.pack, p.seed, p.pop ?? 0)
     }
     mesh.visible = count > 0
     geometry.instanceCount = count

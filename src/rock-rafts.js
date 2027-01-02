@@ -4,7 +4,7 @@ import { ledgeWall, sprayHitsRock } from './falls-rock.js'
 import { flowFraction } from './rain-cycle.js'
 
 const { sqrt, min, max, abs, floor } = Math
-export const raftCapacity = 352
+export const raftCapacity = 512
 const rate = 20,
   dt = 1 / rate,
   gripRange = 0.039,
@@ -165,7 +165,7 @@ export function rockRafts(creek) {
       const dose = min(1.2, bank.impulse * 69)
       bank.load += (initial ? 1 : 0.18) * (dose - bank.load)
       if (!bank.hit) continue
-      bank.credit += bank.load * (initial ? 118 : 2.05)
+      bank.credit += bank.load * (initial ? 190 : 3.9)
       // An irregular string arrives together, but every cap has its
       // own drag, size and drainage time from the moment it surfaces.
       while (bank.credit >= 6) {
@@ -206,6 +206,8 @@ export function rockRafts(creek) {
           p.seed = random()
           p.life = 1.6 + 4.5 * random() - radius * 64
           p.age = initial ? p.life * (0.08 + 0.72 * random()) : 0
+          p.drained = p.age / p.life
+          p.popping = false
           p.vx = p.vz = p.contacts = p.pack = 0
           p.held = true
           stats.emitted++
@@ -232,6 +234,18 @@ export function rockRafts(creek) {
           const span = a.radius + b.radius
           if (d2 >= (1.29 * span) ** 2 || d2 < 1e-14) continue
           const d = sqrt(d2)
+          // The neighbours of a ruptured cap close into the opening.
+          // One bounded impulse, only across a shared wall.
+          if (a.popping || b.popping) {
+            if (d < span && a.popping !== b.popping) {
+              const pull = min(.024, .32 * span / dt) / d
+              a.fx += dx * pull
+              a.fz += dz * pull
+              b.fx -= dx * pull
+              b.fz -= dz * pull
+            }
+            continue
+          }
           // Short range attraction in the meniscus; pressure at
           // contact. Limit corrections instead of snapping caps together.
           const force = clamp((d - 0.91 * span) * 6, -0.029, 0.009) / d
@@ -262,9 +276,8 @@ export function rockRafts(creek) {
       p.lastX = p.x
       p.lastZ = p.z
       if (!initial) p.age += dt
-      if (p.age >= p.life) {
+      if (p.popping) {
         p.life = 0
-        stats.burst++
         continue
       }
       const { x, z, bank, radius } = p
@@ -295,7 +308,24 @@ export function rockRafts(creek) {
       const u = drift + 0.62 * wave + (impact ? jet.x : 0)
       const v = flow * (cell?.vz ?? -0.01) + 0.62 * cross + (impact ? jet.z : 0)
       const pull = (slope * v - u) / sqrt(1 + slope * slope)
-      if (!pinned || pull > 0.11 + 0.13 * p.seed || p.age / p.life > 0.54 + 0.43 * p.seed) release(p)
+      // A crowded, sheltered pocket stays wet. Relative motion stretches
+      // exposed walls, especially after a surge tears them free. Drainage
+      // only advances, even if the current later subsides.
+      const slip = (u - p.vx) ** 2 + (v - p.vz) ** 2
+      const strain = smooth(.0025, .0625, slip)
+      if (!initial) {
+        const shelter = pinned ? near * p.pack : 0
+        p.drained += dt * (1 + .85 * strain + .22 * (1 - near) - .22 * shelter) / p.life
+        if (p.drained >= 1) {
+          p.popping = true
+          stats.burst++
+          continue
+        }
+      }
+      // The meniscus weakens as the cap drains. Without an outward
+      // current it can still burst in place on the rock.
+      const hold = (.11 + .13 * p.seed) * (1 - .82 * smooth(.48, 1, p.drained))
+      if (!pinned || pull > hold) release(p)
       const stick = p.held ? near : 0
       const slide = (u * slope + v) / (1 + slope * slope)
       const grip = clamp((gap - 0.69 * radius) * 8, -0.07, 0.06)
@@ -347,14 +377,18 @@ export function rockRafts(creek) {
       // Clip against the actual undercut, not its overhead crown.
       const gap = ledgeWall(1, a.y, a.z, support) - a.x
       if (!support.block || gap < 0 || gap >= 0.32 || sprayHitsRock(a.x, a.y, a.z)) continue
-      a.radius = p.radius
+      // Resolve the fast opening over the last 20 Hz interval. Position
+      // and cap growth interpolate without changing the fixed-step solve.
+      a.pop = p.popping ? f : 0
+      const rise = smooth(0, .09, p.age + f * dt)
+      a.radius = p.radius * (.45 + .55 * rise)
       a.seed = p.seed
       a.pack = p.pack
       a.alpha =
         fade *
         (1 - smooth(0.13, 0.32, gap)) *
-        smooth(0, 0.13, p.age) *
-        (1 - smooth(p.life - 0.11, p.life, p.age))
+        rise *
+        (1 - smooth(.65, 1, a.pop))
       if (a.alpha <= 0.002) continue
       // The waterline can leave a support between two raft ticks.
       // Keep this interpolation independent of the display rate.

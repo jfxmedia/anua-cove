@@ -159,7 +159,7 @@ test('geometry selection, repeated calls, remote sleeping and resetting are dete
   const creek = realCreek(),
     rafts = rockRafts(creek)
   creek.advance(8.2, player)
-  const snap = (arr) => arr.map((a) => [a.x, a.y, a.z, a.alpha, a.radius, a.pack])
+  const snap = (arr) => arr.map((a) => [a.x, a.y, a.z, a.alpha, a.radius, a.pack, a.pop])
   assert.deepEqual(rafts.step(8.2, { ...player, colliders: [] }), [])
   const withoutFalls = { ...player, colliders: player.colliders.filter((o) => !o.cascade) }
   assert.deepEqual(rafts.step(8.2, withoutFalls), [])
@@ -181,6 +181,48 @@ test('geometry selection, repeated calls, remote sleeping and resetting are dete
     if (!(f % 2)) assert.deepEqual(snap(fast), snap(b.step(t, player)))
     if (f === 1) b.step(8.2, player)
   }
+})
+
+test('a trapped cap tears open over one tick while neighbouring bubbles survive', () => {
+  const creek = realCreek()
+  creek.advance(8.2, player)
+  const rafts = rockRafts({ ...creek, level: () => falls.y, jetDrift: () => false })
+  rafts.step(8.2, player)
+  for (let i = 1; i <= 100; i++) {
+    const t = 8.2 + i / 20
+    const opening = rafts.step(t + 1 / 60, player).find(a => !a.released && a.pop > 0)
+    if (!opening) continue
+    const seed = opening.seed
+    assert(Math.abs(opening.pop - 1 / 3) < 1e-6)
+    const torn = rafts.step(t + 2 / 60, player).find(a => a.seed === seed)
+    assert(Math.abs(torn.pop - 2 / 3) < 1e-6)
+    const next = rafts.step(t + 1 / 20, player)
+    assert(!next.some(a => a.seed === seed))
+    assert(next.some(a => !a.released && a.pop === 0))
+    return
+  }
+  assert.fail('expected a rupture on the sheltered wall')
+})
+
+test('flow against the same rock drains exposed films faster without creating bubbles', () => {
+  const creek = realCreek()
+  creek.advance(8.2, player)
+  function pulse(speed) {
+    const rafts = rockRafts({
+      ...creek,
+      level: () => falls.y,
+      jetDrift(x, z, out) {
+        out.x = speed
+        out.z = 0
+        return true
+      },
+    })
+    for (let i = 0; i <= 15; i++) rafts.step(8.2 + i / 20, player)
+    return rafts.stats
+  }
+  const quiet = pulse(0), flowing = pulse(0.21)
+  assert.equal(flowing.emitted, quiet.emitted)
+  assert(flowing.burst > quiet.burst)
 })
 
 test('only nearby entries shear trapped foam, without spawning more', () => {

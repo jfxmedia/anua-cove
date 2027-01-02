@@ -109,7 +109,7 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
     if (rise > .006) high++
     if (radius < .005) fine++
   }
-  assert(ledge > 0 && wall > 0 && ledge <= 3 * (stats.surface - emitted - downstream))
+  assert(ledge > 0 && wall > 0 && ledge <= 7 * (stats.surface - emitted - downstream))
   assert(g.instanceCount - ledge > emitted + downstream)
   assert(g.instanceCount - ledge - stats.surfaced <= 7 * (emitted + downstream))
   assert(high > 0 && fine > 0)
@@ -310,6 +310,31 @@ test('a drifting pool film follows the ripple slope and drains before its footpr
     z = parcel.getZ(0)
   }
   assert(previous < .5 * start && parcel.getW(0) > .01)
+})
+
+test('one shelf strike gathers extra caps at the lip and loses them individually as it drains', () => {
+  for (const stage of [0, 1]) {
+    function replay(offset) {
+      const z = 21.95, x = ledgeFront(stage, z) + offset
+      const hit = { stage, i: 0, x, y: ledgeHeight(stage, x, z), z,
+        volume: .01, rough: .8, speed: 3, vx: -.54, vy: -3, vz: 0 }
+      const cascade = { tick: 0, strikes: [hit] }
+      const foam = cascadeFoam(new Scene(), new Scene(), {}, { cascade, level: () => falls.y })
+      const counts = []
+      for (let i = 0; i <= 2 * rate; i++) {
+        cascade.tick = i
+        foam.step(i / rate, pool, true)
+        counts.push(foam.suds.geometry.instanceCount)
+      }
+      return counts
+    }
+    const lip = replay(.018), inland = replay(.22)
+    const peak = Math.max(...lip)
+    assert(peak > 3 && peak <= 7)
+    assert(Math.max(...inland.slice(0, 9)) <= 3)
+    assert(lip.slice(lip.indexOf(peak)).some(n => n > 0 && n < peak))
+    assert.equal(lip.at(-1), 0)
+  }
 })
 
 function returningDrops(hit) {
