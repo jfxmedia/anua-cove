@@ -456,10 +456,31 @@ export async function checkSwashFront(page) {
                    filmShade(wall.x,.006,vec2(0.),vec3(0.,1.,0.),1.,1.),
                    filmRange(vec2(8.+10.*load,0.)));
       }
+      if(k==69){
+        // Track an open gap as the old web goes under. Only the new
+        // roller can cast a strong shadow across the same grain.
+        float rise=.16*float(i)/127.;
+        float impact=smoothstep(.10,.16,rise);
+        vec2 slope=vec2(.09,0.);
+        float exposure=filmExposure(advancingFace(.08,slope,vec2(.1,rise)),rise,slope,vec2(0.));
+        vec2 old=casterFilm(vec2(.3,0.),vec2(0.),vec2(0.),0.,.08,exposure,0.);
+        vec2 next=casterFilm(vec2(.3,impact),vec2(0.),vec2(0.),0.,.08,exposure,impact);
+        vec2 gap=perforatedFilm(old.x,-1.5,.004);
+        vec2 lip=perforatedFilm(next.x,1.,.004);
+        value=vec4(filmTransmission(gap,old.y,old.x,0.,1.,.6),
+                   filmTransmission(lip,next.y,next.x,impact,1.,.6),
+                   filmShade(lip.x,.025,slope,vec3(.8,.6,0.),1.,1.),
+                   filmShade(lip.x,.025,slope,vec3(.8,.6,0.),0.,1.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 69)
+  const rows = await readProfiles(page, shader, 70)
   for (let i = 0; i < 128; i++) {
+    const [clear, renewed, local, sheltered] = rows[69].slice(i * 4, i * 4 + 4)
+    assert(clear === 1 && sheltered === 0, 'a gap or shaded lip received extra extinction')
+    assert(renewed > .35 && local <= .11, 'fresh lip blocked too much light')
+    if (i >= 75 && i <= 79) assert(renewed === 1 && local === 0, 'buried web still shaded the bed')
+    if (i === 127) assert(renewed < .40 && local > 0, 'new roller lost its shadow')
     const [wall, gap, dry, channel] = rows[67].slice(i * 4, i * 4 + 4)
     const rim = i / 127
     assert(Math.abs(wall - Math.max(.78, rim)) < 1e-6 && Math.abs(gap - rim) < 1e-6)
@@ -467,8 +488,8 @@ export async function checkSwashFront(page) {
     const [hole, light, shade, range] = rows[68].slice(i * 4, i * 4 + 4)
     assert(hole >= light && shade <= .051)
     if (i) assert(light <= rows[68][i * 4 - 3] && range <= rows[68][i * 4 - 1])
-    if (i <= 63) assert(hole === 1 && light > .69, 'thin foam blacked out the bed')
-    if (i >= 120) assert(light < .3 && light > .27 && range === 0)
+    if (i <= 63) assert(hole === 1 && light > .88, 'thin foam blacked out the bed')
+    if (i >= 120) assert(light < .49 && light > .47 && range === 0)
     if (i <= 25) assert(range === 1)
   }
   for (let i = 0; i < 128; i++) {
@@ -509,13 +530,13 @@ export async function checkSwashFront(page) {
     }
   }
   // A single exposed web should transmit most of the sun before burial.
-  assert(rows[61][0] > .68 && rows[61][0] < .73 && rows[61][1] > .4)
+  assert(rows[61][0] > .88 && rows[61][0] < .92 && rows[61][1] > .4)
   assert(rows[61].at(-4) === 1 && rows[61].at(-3) === 0, 'buried film still shadows the sand')
   assert(rows[62].at(-4) < .55 && rows[62].at(-1) === 0)
   for (let i = 0; i < rows[57].length; i += 4) {
     const [gap, sand, pool, lip] = rows[57].slice(i, i + 4)
     assert(gap === 1 && sand === 0 && pool === 0, 'open foam still casts a shadow')
-    assert(lip > .17 && lip < .20, 'packed lip lost its shadow')
+    assert(lip > .36 && lip < .37, 'packed lip lost its shadow')
     const [offset, loose, renewed, root] = rows[58].slice(i, i + 4)
     assert(root === 1 && loose >= renewed && renewed === rows[58][2])
     const [body, crown, edge, clear] = rows[59].slice(i, i + 4)
