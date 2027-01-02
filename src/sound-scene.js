@@ -248,6 +248,33 @@ export function soundScene(view, p, bus, seed) {
     bus.loop(id, bank, gain, pan, hz, pitch, offset)
   }
 
+  function perchedCalls(group, t, lastScan, small) {
+    for (const b of group?.birds ?? []) {
+      const call = b.voice
+      if (!call || call.at <= lastScan || call.at > t || t - call.at >= 0.16) continue
+      const { x, y, z } = call.source
+      const d = hypot(x - p.x, y - p.y, z - p.z)
+      const trogon = b.species === 'trogon'
+      const level = small ? 0.22 * smooth(26, 16, d) : (trogon ? 0.36 : 0.32) * smooth(84, 55, d)
+      const reach = small ? 4 : trogon ? 14 : 10
+      const width = max(1.65, hypot(x - p.x, z - p.z)) / max(1.65, d)
+      const v = source(x, z, y, level, reach, 14500, width, 0, y - p.y)
+      if (!v.gain) continue
+      // The listener can be on the far side of a fold in the hillside.
+      // Muffle each note using the trail and ridge between its endpoints.
+      let ridge = 0
+      const steps = Math.ceil(d / 4)
+      for (let i = 1; i < steps; i++) {
+        const u = i / steps
+        const h = land(p.x + (x - p.x) * u, p.z + (z - p.z) * u)
+        ridge = max(ridge, smooth(-0.4, 1.4, h - p.y - u * (y - p.y)))
+      }
+      bus.play(call.kind, v.gain * (1 - 0.54 * ridge), call.pitch, v.pan, v.hz * (1 - 0.67 * ridge), {
+        priority: 1, point: call.source, elevated: true, delay: max(0, d / 343 - (t - call.at)),
+      })
+    }
+  }
+
   function update(t, hour) {
     const lastScan = scan
     const dt = t - scan
@@ -277,29 +304,8 @@ export function soundScene(view, p, bus, seed) {
       const v = source(x, z, y, tick ? 0.29 : 0.38, tick ? 4 : 7, 13500, 1, 0, y - p.y)
       if (v.gain) bus.play(call.kind, v.gain, call.pitch, v.pan, v.hz, { priority: 1, point: call.source })
     }
-    for (const b of canopyBirds?.birds ?? []) {
-      const call = b.voice
-      if (!call || call.at <= lastScan || call.at > t || t - call.at >= 0.16) continue
-      const { x, y, z } = call.source
-      const d = hypot(x - p.x, y - p.y, z - p.z)
-      const trogon = b.species === 'trogon'
-      const level = (trogon ? 0.36 : 0.32) * smooth(84, 55, d)
-      const width = max(1.65, hypot(x - p.x, z - p.z)) / max(1.65, d)
-      const v = source(x, z, y, level, trogon ? 14 : 10, 14500, width, 0, y - p.y)
-      if (!v.gain) continue
-      // The listener can be on the far side of a fold in the hillside.
-      // Muffle each note using the trail and ridge between its endpoints.
-      let ridge = 0
-      const steps = Math.ceil(d / 4)
-      for (let i = 1; i < steps; i++) {
-        const u = i / steps
-        const h = land(p.x + (x - p.x) * u, p.z + (z - p.z) * u)
-        ridge = max(ridge, smooth(-0.4, 1.4, h - p.y - u * (y - p.y)))
-      }
-      bus.play(call.kind, v.gain * (1 - 0.54 * ridge), call.pitch, v.pan, v.hz * (1 - 0.67 * ridge), {
-        priority: 1, point: call.source, elevated: true, delay: max(0, d / 343 - (t - call.at)),
-      })
-    }
+    perchedCalls(canopyBirds, t, lastScan, false)
+    perchedCalls(view.todies, t, lastScan, true)
     const splash = riverBirds?.splash
     if (splash && splash.at > lastScan && splash.at <= t && t - splash.at < 0.12) {
       const { x, y, z, power } = splash

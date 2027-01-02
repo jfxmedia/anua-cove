@@ -7,6 +7,7 @@ import { trunk } from './collisions.js'
 import { crossing, islandSurvey, land, rng, smooth } from './coast.js'
 import { stands } from './island.js'
 import { lianas } from './lianas.js'
+import { todyStem, todyVine } from './tody-sites.js'
 
 const { sin, cos, PI, abs, min, max } = Math
 const turn = 2.399963
@@ -76,6 +77,7 @@ function cord(g, points, radius, color, axis, taper = 0.5) {
       }
     }
   }
+  return sides
 }
 
 export function thicketLayer(env, random) {
@@ -137,6 +139,7 @@ export function thicketLayer(env, random) {
         }
       }
       g.indices.push(k, k + 1, k + 3, k, k + 3, k + 2)
+      todyStem(env, axis, g.p, k, length)
     }
     for (let i = 0; i <= sections; i++) {
       const t = (0.54 * i) / sections + 0.46 * (0.5 - 0.5 * cos((PI * i) / sections))
@@ -316,7 +319,10 @@ export function thicket(env, hosts, shoots, climbers = [], options) {
       for (const p of line.slice(1)) site(axis, p, 0.045)
       stem(line, 0.012, [0.72, 0.85, 0.38], axis, 0.77)
     },
-    wood: (points, radius, color, taper) => cord(ropes, points, radius, color, null, taper),
+    wood(points, radius, color, taper) {
+      const sides = cord(ropes, points, radius, color, null, taper)
+      todyVine(env, ropes.p, points.length, sides, radius, taper)
+    },
   })
   finishLayer(options)
   finish(env, ropes, 'Woody lianas', 'bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])

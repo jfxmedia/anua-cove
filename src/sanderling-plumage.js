@@ -4,6 +4,10 @@ import { first } from './atmosphere.js'
 // Instance channels carry wing extension, individual mantle tone and
 // dampness. Shadow and colour passes share the same folded contour.
 const vertexShader = `
+#ifdef PERCHING_RIG
+attribute float joint;
+uniform mat4 birdPose[14];
+#endif
 #ifdef WING
 attribute vec3 foldedPosition;
 #endif
@@ -19,10 +23,19 @@ varying vec2 vane;
 varying float gloss;
 #endif
 void main(){
+ #ifdef PERCHING_RIG
+ mat4 pose=birdPose[int(joint)];
+ #else
  mat4 pose=modelMatrix*instanceMatrix;
+ #endif
  vec3 local=position;
  #ifdef WING
  local=mix(foldedPosition,position,instanceColor.x);
+ #endif
+ #ifdef PERCHING_RIG
+ // A hidden eyelid collapses to its joint. Keep the normal axes valid.
+ local*=pose[3].w;
+ pose[3].w=1.;
  #endif
  vec4 world=pose*vec4(local,1.);
  gl_Position=projectionMatrix*viewMatrix*world;
@@ -51,8 +64,9 @@ void main(){
  #endif
 }`
 
-export function sanderlingPlumage(u, wing, river = false) {
+export function sanderlingPlumage(u, wing, river = false, rig = false) {
   const defines = wing ? { WING: 1 } : {}
+  if (rig) defines.PERCHING_RIG = 1
   const material = new T.ShaderMaterial({
     name: (river ? 'Creek bird' : 'Sanderling') + (wing ? ' wings' : ' plumage'),
     defines: river ? { ...defines, RIVER_PLUMAGE: 1 } : defines,
@@ -87,6 +101,7 @@ export function sanderlingPlumage(u, wing, river = false) {
   })
   material.sunPass = new T.ShaderMaterial({
     name: wing ? 'Sanderling wing depth' : 'Sanderling depth',
+    uniforms: rig ? { birdPose: u.birdPose } : {},
     defines: { ...defines, DEPTH_ONLY: 1 }, colorWrite: false, side: T.DoubleSide, vertexShader,
     fragmentShader: 'void main(){gl_FragColor=vec4(1.);}',
   })

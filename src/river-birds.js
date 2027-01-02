@@ -5,7 +5,7 @@ import { riverLedges } from './river-perches.js'
 import { kingfisher } from './kingfisher.js'
 import { kiskadees, kiskadeeInsects } from './kiskadees.js'
 import { creekFish } from './creek-fish.js'
-import { birdBatches } from './bird-batches.js'
+import { perchingDraw } from './perching-draw.js'
 import { sanderlingPlumage } from './sanderling-plumage.js'
 import { riverBirdModel } from './river-bird-model.js'
 import { poseRiverBird } from './river-bird-pose.js'
@@ -19,10 +19,9 @@ export function createRiverBirds(world, u, perches, swash, habitat, neighbors = 
   const birds = [king.bird, ...pair.birds]
   const school = creekFish(world, u, swash, habitat)
   const body = sanderlingPlumage(u, false, true)
-  const wing = sanderlingPlumage(u, true, true)
   const group = new T.Group()
   const rigs = birds.map(b => riverBirdModel(group, body, b.species))
-  const batches = birdBatches(world, rigs, body, wing, 'Creek bird', [0, -0.035, 0.03])
+  const batches = perchingDraw(world, rigs, u, 'Creek bird', [0, -0.035, 0.03])
   const insects = kiskadeeInsects(world, body, pair.birds)
   const scale = new T.Vector3()
   const onSide = new T.Matrix4().makeRotationX(Math.PI * 0.5)
