@@ -292,7 +292,9 @@ swellTest('only returning shore sectors discard stale currents at the first inte
   shore.flow.bake()
   shore.installPool(true)
   shore.setParticles(false)
-  const at = (time, x) => shore.update(time, 8.5, { x, z: 5 })
+  // Cross the page boundary offshore of the new divide. At z=5
+  // the former inlet is dry and no outer breaker needs to wake.
+  const at = (time, x) => shore.update(time, 8.5, { x, z: -14 })
   const before = () => new Set(shore.sectors.ranges)
   const previous = shore.currentFrames.subarray(shore.current.length)
   function cross(time, x) {

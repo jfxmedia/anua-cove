@@ -4,7 +4,9 @@ import { rng, land } from './coast.js'
 import { geometry } from './geometry.js'
 import { beachLilies } from './beach-lily.js'
 import { floorSample } from './trail-floor.js'
+import { valleyScrub } from './valley-forest.js'
 const duneBeds = [
+  ...valleyScrub,
   [254, -93.2, 2.05],
   [342, -78, 0.96],
   [370, 253, -1.05],

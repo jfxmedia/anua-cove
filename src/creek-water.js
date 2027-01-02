@@ -1,3 +1,4 @@
+import { stageDrop } from './upper-grade.js'
 import { brinkGLSL, brinkLift } from './brink.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
@@ -470,7 +471,8 @@ export function creekWater(atlas, seed) {
     if (x > 17.1) {
       const site = creekAt(x, z)
       if (!site || site.bank >= .18) return base
-      return site.level + flowFraction(time ?? (previousTick ?? 0) * dt) * site.lift
+      const supply = flowFraction(time ?? (previousTick ?? 0) * dt)
+      return site.level - stageDrop(site.level, supply) + supply * site.lift
     }
     if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5

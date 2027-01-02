@@ -1,17 +1,22 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFile } from 'node:fs/promises'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Scene, Vector3 } from 'three'
 import { BrushField } from '../src/brush.js'
-import { land, rng } from '../src/coast.js'
+import { forestSurvey, land, rng } from '../src/coast.js'
 import { bankSite } from '../src/creek-site.js'
 import { crownClosure, crownCover } from '../src/crown-cover.js'
+import { dunes } from '../src/dunes.js'
 import { matureStands } from '../src/eastern-forest.js'
 import { canopySurvey } from '../src/forest-habitat.js'
 import { scenery } from '../src/geometry.js'
+import { nearestTrail } from '../src/mountain.js'
 import { mats } from '../src/island.js'
 import { trumpetTrees } from '../src/tree-sites.js'
 import { course, upperAt } from '../src/upper-course.js'
 import { upperFlora } from '../src/upper-flora.js'
+import { valleyScrub, valleyTrees } from '../src/valley-forest.js'
 import { upperStones } from '../src/upper-stones.js'
 
 const rocks = []
@@ -64,17 +69,26 @@ test('Pachira shade the cuts but leave more sky above broad scour pools', t => {
   assert(narrow > 0.55 && broad < narrow - 0.15)
 })
 
-test('gaps favour tall colonies, rocks exclude roots and disturbed fronds recover', () => {
+test('gaps favour tall colonies, rocks exclude roots and disturbed fronds recover', async t => {
+  const meshes = {}
+  for (const name of ['fern-lo', 'arum-lo', 'calathea-lo']) {
+    const bytes = await readFile('public/assets/' + name + '.glb')
+    const glb = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+    meshes[name] = glb.scene.children[0].geometry
+  }
   const world = new Scene()
-  const env = scenery(world, { multisample: { value: true } }, { meshes: {}, tex: {} }, {}, rocks, false)
+  const env = scenery(world, { multisample: { value: true } }, { meshes, tex: {} }, {}, rocks, false)
   const brush = env.brush = new BrushField()
-  function survey(light, compact, bind = false) {
+  function survey(light, compact, bind = false, sites = []) {
     const plants = []
-    const collect = { ...env, compact, batch(...args) {
-      const [id, , x, y, z] = args
-      plants.push([id, x, y, z])
-      if (bind) env.batch(...args)
-    } }
+    const collect = { ...env, compact,
+      habitatSite(kind, x, y, z, height) { sites.push({ kind, x, y, z, height }) },
+      batch(...args) {
+        const [id, , x, y, z] = args
+        plants.push([id, x, y, z])
+        if (bind) env.batch(...args)
+      },
+    }
     if (!bind) {
       collect.brush = null
       collect.add = () => ({ userData: {} })
@@ -84,9 +98,30 @@ test('gaps favour tall colonies, rocks exclude roots and disturbed fronds recove
     return plants
   }
   const light = canopySurvey(trees)
-  const plants = survey(light, false, true)
+  const sites = [], other = []
+  const plants = survey(light, false, true, sites)
   env.flush(26)
-  assert.deepEqual(survey(light, true), plants)
+  assert.deepEqual(survey(light, true, false, other), plants)
+  assert.deepEqual(other, sites)
+  const occupied = new Set(), species = new Set()
+  for (const {kind, x, y, z} of sites) {
+    const p = upperAt(x, z)
+    assert.ok(p.s <= course.at(-1).s - 3.048, 'retain the low palm thicket at the head')
+    assert.ok(Math.abs(land(x, z) - y) < 1e-6 && y > p.level)
+    assert.ok((nearestTrail(x, z)?.distance ?? 6) >= 1.5)
+    if (kind === 'ginger' || kind === 'sapling') assert.ok(y - p.level >= .32 && p.bank >= .92)
+    if (kind === 'fallen') continue
+    occupied.add(Math.sign(p.side) * Math.floor(p.s))
+    species.add(kind)
+  }
+  t.diagnostic(JSON.stringify({ herbs: plants.length, metres: occupied.size, hinges: brush.hinges.length }))
+  // Count both banks. Leave scoured gaps and space for rock outcrops.
+  assert.ok(occupied.size > 1.55 * course.at(-1).s && occupied.size < 2 * course.at(-1).s)
+  assert.ok(plants.length > 550 && brush.hinges.length < 18000)
+  for (const kind of ['fern', 'arum', 'calathea', 'maidenhair', 'spike', 'sedge', 'ginger', 'sapling'])
+    assert.ok(species.has(kind), kind)
+  const shrub = world.getObjectByName('Upper creek brush leaves')
+  assert.ok(shrub.layers.isEnabled(1) && shrub.layers.isEnabled(2))
   const heliconias = roots => roots.filter(([id]) => id.startsWith('heliconia')).length
   assert(heliconias(plants) > 0 && heliconias(plants) < plants.length)
   assert.equal(heliconias(survey(() => 0, false)), 0)
@@ -105,4 +140,29 @@ test('gaps favour tall colonies, rocks exclude roots and disturbed fronds recove
   for (let i = 1; i <= 90; i++) brush.step([], i / 30)
   assert.equal(contact.hinge.angle.length(), 0)
   brush.dispose()
+})
+
+test('the former inlet carries graded tree cover behind lower sea grape and cocoplum', t => {
+  const trunks = trees.map(o => ({ x: o.x, z: o.z, rx: o.radius * .07 }))
+  const stand = [...valleyTrees(trunks)]
+  assert.deepEqual([...valleyTrees(trunks)], stand)
+  assert.ok(stand.length > 18)
+  for (const { x, z, ground } of stand) {
+    assert.equal(ground, land(x, z))
+    assert.ok(ground > 1.5 && forestSurvey(x, z) < 1.3)
+    assert.ok((upperAt(x, z)?.bank ?? 6) > 4)
+    assert.equal(nearestTrail(x, z), null)
+    assert.ok(trunks.every(o => Math.hypot(x - o.x, z - o.z) > 1.5 + o.rx))
+  }
+  const mean = group => group.reduce((n, o) => n + o.height, 0) / group.length
+  assert.ok(mean(stand.filter(o => o.ground > 4)) > 1.5 * mean(stand.filter(o => o.ground < 2.4)))
+  const shrubs = []
+  const stats = dunes({
+    habitatSite: (kind, x, y, z) => shrubs.push({ kind, x, y, z }),
+    material() {}, add() { return { userData: {} } },
+  }, null, valleyScrub)
+  assert.equal(stats.uvifera, 9)
+  assert.equal(stats.icaco, 18)
+  assert.ok(shrubs.every(o => o.y > .75 && Math.abs(land(o.x, o.z) - o.y - .048) < 1e-6))
+  t.diagnostic(JSON.stringify({ trees: stand.length, shrubs: shrubs.length }))
 })

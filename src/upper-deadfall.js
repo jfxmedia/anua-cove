@@ -122,8 +122,10 @@ function timber(log, random) {
 }
 
 export function deadfall(env) {
-  const pieces = wood.map(log => {
-    const g = timber(log, rng(Math.round(log.ax * 1000)))
+  // Wood grain and split forks survive small adjustments to the bed.
+  const seeds = [43082, 105652, 148212, 186399, 225175]
+  const pieces = wood.map((log, i) => {
+    const g = timber(log, rng(seeds[i]))
     const shape = rockShape(g, 0, 0, 0, 1, 0)
     const dx = log.bx - log.ax, dz = log.bz - log.az
     env.colliders.push({

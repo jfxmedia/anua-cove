@@ -624,7 +624,7 @@ swellTest('footstep wetness fades into the moving sand across both outer survey 
   const s = new Swash(true, true)
   s.flow.bake()
   s.installPool(true)
-  for (const [x, z, dx, dz] of [[68, 3.99, 1, 0], [16.73, 72, 0, 1]]) {
+  for (const [x, z, dx, dz] of [[68, .65, 1, 0], [16.73, 72, 0, 1]]) {
     s.update(dx ? 4 : 5, 12, { x, z })
     const b = s.roaming
     assert.equal(s.local(x, z), b)
@@ -651,7 +651,7 @@ swellTest('a crossing in the last survey cell lifts once and respects a dry gap 
   const s = new Swash(true, true)
   s.flow.bake()
   s.installPool(true)
-  for (const [x, z, east] of [[67.875, 3.375, true], [15.625, 71.875, false]]) {
+  for (const [x, z, east] of [[67.875, .375, true], [15.625, 71.875, false]]) {
     const p = { x, z }
     s.update(east ? 3 : 5, 12, p)
     const b = s.roaming

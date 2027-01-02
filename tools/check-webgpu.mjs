@@ -809,6 +809,20 @@ async function verifyIsland() {
           points.push(spray.attributes.position.getY(i))
       return points
     }
+    // Follow the same lip through recession. The waterline in the
+    // pool below the chutes falls, leaving the centre wet.
+    const marks = []
+    for (const time of [8.2, 200, 8.2]) {
+      anua.frame(57.168, 38.012, -1.96, -.31, time, 12)
+      await renderer.settle()
+      const water = view.swash.level(57.168, 38.012, time)
+      if (!(water > player.y - 1.62 && water < player.y)) throw Error('Dry pool below chutes')
+      marks.push(water)
+    }
+    if (marks[0] !== marks[2] || marks[0] - marks[1] < .045)
+      throw Error('Chute drawdown and recovery')
+    anua.frame(92.064, 38.976, -1.23, -.49, 8.2, 12)
+    await renderer.settle()
     const a = await run(8.2), b = await run(8.3), quiet = await run(200)
     const { solar, mirrorDetail, mirrorHeight } = reach.material.uniforms
     for (const [hour, yaw] of [[12, 2.29], [1, 1.72]]) {
@@ -831,7 +845,7 @@ async function verifyIsland() {
     view.reset()
     player.reset()
   })
-  console.log('Upper rapids, recession, deadfall lighting, headwaters and return passed')
+  console.log('Glide, chute drawdown, upper rapids, recession, deadfall lighting, headwaters and return passed')
   const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view
