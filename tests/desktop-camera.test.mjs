@@ -141,11 +141,12 @@ test('the lighting pass uses inverse projected extents at every zoom level witho
 test('all gameplay buttons are icon only and named for accessibility', async () => {
   const html = (await readFile('index.html', 'utf8')).split('<section id="panel"')[0]
   const buttons = [...html.matchAll(/<button\b([^>]+)>([\s\S]*?)<\/button>/g)]
-  assert.equal(buttons.length, 19)
+  assert.equal(buttons.length, 20)
   assert.match(html, /id="nextView"[^>]+aria-keyshortcuts="N"/)
   assert.match(html, /id="gear"[^>]+aria-controls="quick" aria-expanded="false"/)
   assert.match(html, /id="quick"[^>]+ inert>/)
   assert.match(html, /id="run"[^>]+aria-pressed="false"/)
+  assert.match(html, /id="quickGI"[^>]+aria-label="Global illumination"[^>]+aria-pressed="false"/)
   assert.match(html, /id="quickResolution"[^>]+aria-pressed="false"/)
   assert.doesNotMatch(html, /class="wordmark"|id="version"/)
   assert.equal(buttons.filter(([_, attrs]) => attrs.includes('id="bigWave"')).length, 1)

@@ -9,7 +9,7 @@ const root = resolve('.')
 const init = `
 import { bindAction, controls } from './src/input.js'
 import { gamePoint } from './src/display.js'
-import { quickResolution } from './src/mobile-quick.js'
+import { quickGI, quickResolution } from './src/mobile-quick.js'
 const $ = id => document.getElementById(id)
 const player = { yaw: 0, pitch: 0 }
 const calls = { jump: 0, drop: 0, view: 0, next: 0 }
@@ -26,11 +26,20 @@ const input = controls($('scene'), player, {
   magnification: () => 1,
   jump: () => calls.jump++,
   nextView: () => calls.next++,
+  toggleGI: () => gi.toggle(),
   pause: () => { input.clear(); flight = {} },
   escape: () => {},
 }, display)
 for (const [id, name] of [['jump', 'jump'], ['drop', 'drop'], ['quickView', 'view'], ['nextView', 'next']])
   bindAction($(id), () => calls[name]++)
+const light = {
+  mode: 'off',
+  async prepareBounce() { this.available = true },
+  toggle() { this.mode = this.mode === 'on' ? 'off' : 'on' },
+}
+const bulbs = [$('gi'), $('quickGI')]
+const gi = quickGI(bulbs, { indirect: light, resetHistory() {} }, () => !active)
+for (const button of bulbs) bindAction(button, gi.toggle)
 const menu = $('superResolution')
 menu.value = 'native'
 const quick = quickResolution($('quickResolution'), menu, localStorage,
@@ -68,7 +77,7 @@ async function pageFor(touch) {
 
 try {
   const page = await pageFor(true)
-  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution', 'nextView']
+  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution', 'nextView', 'quickGI']
   const clamped = await page.evaluate(() => getComputedStyle(document.querySelector('#drop'), '::before').inset)
   assert.equal(clamped, '2.4px')
   for (const [width, height] of [[320, 480], [390, 844], [844, 390], [480, 320], [460, 250], [460, 200], [240, 400]]) {
@@ -85,7 +94,7 @@ try {
       assert(!overlaps(box, stick))
       assert(!boxes.some(other => box !== other && overlaps(box, other)))
     }
-    const [drop, jump, run, view, upscale, next] = boxes
+    const [drop, jump, run, view, upscale, next, gi] = boxes
     assert(jump.x + jump.width <= run.x)
     assert.equal(jump.y, run.y)
     if (width > 265) {
@@ -93,14 +102,17 @@ try {
       assert.equal(drop.y, jump.y)
     } else assert(drop.y + drop.height <= jump.y)
     assert(view.y + view.height <= run.y)
-    if (height > 285) {
+    if (height > 310) {
       assert.equal(view.x, upscale.x)
       assert(view.y + view.height < upscale.y)
       assert(upscale.y + upscale.height < next.y)
+      assert(next.y + next.height < gi.y)
     } else {
       assert(view.x + view.width <= upscale.x)
       assert(upscale.x + upscale.width <= next.x)
+      assert(next.x + next.width <= gi.x)
     }
+    assert(gi.y + gi.height <= run.y)
     assert(next.y + next.height <= run.y)
     assert(upscale.y + upscale.height <= run.y)
   }
@@ -117,6 +129,11 @@ try {
   const safeView = await page.locator('#quickView').boundingBox()
   assert(safeDrop.x >= safeStick.x + safeStick.width)
   assert(safeView.y >= safeGear.y + safeGear.height)
+  await page.setViewportSize({ width: 640, height: 320 })
+  const safeGI = await page.locator('#quickGI').boundingBox()
+  const safeRun = await page.locator('#run').boundingBox()
+  assert(safeGI.y + safeGI.height <= safeRun.y)
+  assert(safeGI.x + safeGI.width <= safeRun.x)
   await page.evaluate(() => {
     for (const name of ['--x', '--y', '--b']) document.body.style.removeProperty(name)
   })
@@ -244,11 +261,16 @@ try {
   await page.tap('#quickResolution')
   assert.equal(await page.inputValue('#superResolution'), 'quality')
   assert.equal(await page.getAttribute('#quickResolution', 'aria-pressed'), 'true')
+  await page.tap('#quickGI')
+  for (const id of ['gi', 'quickGI']) assert.equal(await page.getAttribute('#' + id, 'aria-pressed'), 'true')
+  await page.keyboard.press('g')
+  for (const id of ['gi', 'quickGI']) assert.equal(await page.getAttribute('#' + id, 'aria-pressed'), 'false')
   await page.close()
 
   const desktop = await pageFor(false)
   assert(await desktop.locator('#quickActions').isHidden())
   assert(await desktop.locator('#quickView').isHidden())
+  assert(await desktop.locator('#quickGI').isVisible())
   await desktop.click('#nextView')
   await desktop.keyboard.press('n')
   await desktop.keyboard.press('Control+n')

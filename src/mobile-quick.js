@@ -41,3 +41,39 @@ export function quickResolution(button, menu, storage, choose, locked) {
   sync()
   return { sync, toggle }
 }
+
+// The side bulb, gear menu and G key share one pending download and
+// one session-only mode. Never switch lighting during a measured walk.
+export function quickGI(buttons, view, locked) {
+  const light = view.indirect
+  let loading = false
+  function sync() {
+    for (const button of buttons) {
+      button.disabled = loading || locked()
+      button.setAttribute('aria-busy', String(loading))
+      button.setAttribute('aria-pressed', String(light.mode === 'on'))
+    }
+  }
+  async function toggle() {
+    if (loading || locked()) return
+    if (!light.available) {
+      loading = true
+      sync()
+      try {
+        await light.prepareBounce()
+      } catch {
+        console.warn('GI failed to load.')
+        return
+      } finally {
+        loading = false
+        sync()
+      }
+      if (locked()) return
+    }
+    light.toggle()
+    view.resetHistory()
+    sync()
+  }
+  sync()
+  return { toggle, sync }
+}

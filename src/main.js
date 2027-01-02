@@ -38,7 +38,7 @@ import { freeCamera } from './camera.js'
 import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
 import { bindAction, controls } from './input.js'
-import { quickResolution } from './mobile-quick.js'
+import { quickGI, quickResolution } from './mobile-quick.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep, beachStart, beachStep } from './route.js'
@@ -435,29 +435,8 @@ async function main() {
   function toggleView() {
     setPerspective(!player.third)
   }
-  // Temporary A/B control. Do not persist a setting or change the
-  // lighting in the middle of a measured walk, even on a slow download.
-  const giButton = $('gi')
-  async function toggleGI() {
-    if (!ready || benchmark || giButton.disabled) return
-    if (!view.indirect.available) {
-      giButton.disabled = true
-      giButton.setAttribute('aria-busy', 'true')
-      try {
-        await view.indirect.prepareBounce()
-      } catch {
-        console.warn('GI failed to load.')
-        return
-      } finally {
-        giButton.setAttribute('aria-busy', 'false')
-        giButton.disabled = !!benchmark
-      }
-      if (benchmark) return
-    }
-    view.indirect.toggle()
-    view.resetHistory()
-    giButton.setAttribute('aria-pressed', view.indirect.mode === 'on')
-  }
+  const gi = quickGI([$('gi'), $('quickGI')], view, () => !ready || !!benchmark || loaded.study.running)
+  const toggleGI = gi.toggle
   let lastMinute = -1
   function clock(h, seek = false) {
     hour = h
@@ -549,6 +528,7 @@ async function main() {
     close()
     player.reset()
     syncView(location)
+    gi.sync() // Water comparisons reset the view on entry and exit.
     time = 1.3
     weather(time, hour, true)
     view.reset()
@@ -571,7 +551,6 @@ async function main() {
     if (!cove && !island) $('telemetry').hidden = false
     $('running').hidden = false
     $('swapView').disabled = true
-    giButton.disabled = true
     body.classList.add('testing')
     benchmark = {
       cove,
@@ -586,6 +565,7 @@ async function main() {
       gpu: renderer.timing(),
       previous: null,
     }
+    gi.sync()
     benchmark.bar = $('running').querySelector('div')
     Object.assign(benchmark.bar.style, { width: '100%', transformOrigin: 'left', transform: 'scaleX(0)' })
   }
@@ -609,7 +589,7 @@ async function main() {
     showMetrics($('pin').checked)
     $('running').hidden = true
     $('swapView').disabled = false
-    giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
+    gi.sync()
     if (!success) return
     const { island } = run
     if (island) {
@@ -978,6 +958,7 @@ async function main() {
       quickUpscale.toggle()
     },
     gi: toggleGI,
+    quickGI: toggleGI,
   }))
     bindAction($(id), action)
   $('hour').oninput = (e) => {
@@ -1393,6 +1374,7 @@ async function main() {
   }
   prepareBasins()
   ready = true
+  gi.sync()
   sound.listen()
   last = sampled = performance.now()
   frames.length = 0
