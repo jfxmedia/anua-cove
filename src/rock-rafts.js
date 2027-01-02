@@ -7,6 +7,7 @@ const { sqrt, min, max, abs, floor } = Math
 export const raftCapacity = 352
 const rate = 20,
   dt = 1 / rate,
+  gripRange = 0.039,
   dz = 0.004
 const first = 0.028,
   count = Math.floor((falls.width * 0.84 - first) / dz) + 1,
@@ -281,7 +282,7 @@ export function rockRafts(creek) {
         p.life = 0
         continue
       }
-      const near = 1 - smooth(1.8 * radius, 0.039, gap)
+      const near = 1 - smooth(1.8 * radius, gripRange, gap)
       const pinned = p.held && near > 0
       const wave = (creek.level(x - 0.028, z, y) - y) / 0.028
       const cross = (creek.level(x, z - 0.018, y) - creek.level(x, z + 0.018, y)) / 0.036
@@ -305,6 +306,17 @@ export function rockRafts(creek) {
       p.vz += 0.5 * (clamp(vz + p.fz, -0.32, 0.32) - p.vz)
       p.x = min(wall - 0.49 * radius, x + p.vx * dt)
       p.z = z + p.vz * dt
+      // A surge can slide the cap around a projecting facet in one
+      // step. Seat it on the section at the new waterline. Stop the
+      // slide at a larger step instead of jumping across a block.
+      const section = ledgeWall(1, creek.level(p.x, p.z, y), p.z, support)
+      const stop = section - 0.49 * radius
+      if (support.block && p.x > stop) {
+        if (stop < x - 0.024) {
+          p.z = z
+          p.vz = 0
+        } else p.x = stop
+      }
       p.pack += (initial ? 1 : 0.32) * (min(1, p.contacts * 0.24) - p.pack)
     }
   }
@@ -344,8 +356,10 @@ export function rockRafts(creek) {
         smooth(0, 0.13, p.age) *
         (1 - smooth(p.life - 0.11, p.life, p.age))
       if (a.alpha <= 0.002) continue
-      a.released = !p.held
-      if (p.held) stats.retained++
+      // The waterline can leave a support between two raft ticks.
+      // Keep this interpolation independent of the display rate.
+      a.released = !p.held || support.block !== p.block || gap >= gripRange
+      if (!a.released) stats.retained++
       visible.push(a)
     }
     return visible

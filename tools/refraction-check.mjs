@@ -24,10 +24,18 @@ export async function checkRefraction(page) {
     ${poolVisibilityGLSL}
     void main(){
       ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+      if(p.y==12){
+        vec3 eye=normalize(vec3(0.,1.,.8));
+        vec3 n=normalize(vec3(0.,1.,float(p.x)/127.-.5));
+        vec3 ray=refract(-eye,n,1./1.333);
+        vec3 calm=refract(-eye,vec3(0.,1.,0.),1./1.333);
+        samples[1536+p.x]=vec4(poolShift(eye,ray,calm,.47),poolShift(eye,ray,calm,0.));
+        return;
+      }
       if(p.y==11){
         // Clear bed, foreground at the midpoint, one foreground texel,
         // and a near-contact where even a small step is unsafe.
-        float travel=float(p.x)*.082/127.;
+        float travel=float(p.x)*.24/127.;
         samples[1408+p.x]=vec4(poolVisibility(.4,2.,travel,1.99,2.01,2.),
           poolVisibility(.4,2.,travel,1.99,2.01,1.5),
           poolVisibility(.4,2.,travel,1.55,2.01,2.),
@@ -44,7 +52,24 @@ export async function checkRefraction(page) {
       float z=bedDepth(p);
       samples[p.y*128+p.x]=vec4(bedLight(p,z,vec3(1.)),z);
     }`
-  const rows = await readProfiles(page, shader, 12)
+  const rows = await readProfiles(page, shader, 13)
+  // Independent angle-space Snell reference. Across the same 47 cm
+  // column, the bend must be monotone and disappear at dry contact.
+  const travel = rows.pop()
+  const eye = Math.atan(.8)
+  const through = angle => Math.asin(Math.sin(angle) / 1.333)
+  const along = Math.tan(through(eye))
+  const calm = .47 * (.8 - along)
+  for (let i = 0; i < 128; i++) {
+    const tilt = Math.atan(i / 127 - .5)
+    const bend = .47 * (along - Math.tan(tilt + through(eye - tilt)))
+    const expected = .07 * calm / Math.hypot(.07, calm) + .17 * bend / Math.hypot(.17, bend)
+    const [x, z, dryX, dryZ] = travel.slice(4 * i, 4 * i + 4)
+    assert(x === 0 && dryX === 0 && dryZ === 0)
+    assert(Math.abs(z - expected) < .00001)
+    if (i) assert(z < travel[4 * i - 3])
+  }
+  assert(travel[1] - travel[509] > .16)
   const lens = rows.pop()
   for (let x = 0; x < 128; x++)
     assert.deepEqual([...lens.slice(4 * x, 4 * x + 4)], [1, 0, 0, 0])

@@ -3,6 +3,7 @@ import { nearby } from './collisions.js'
 import { clamp, smooth } from './coast.js'
 
 export const STEP_HEIGHT = 0.4
+export const WAIST_HEIGHT = 1.05
 
 // Keep a separate support under the soles. Jump lift is measured from this
 // surface, and the body's reference plane follows the pelvis during a mantle.
@@ -128,6 +129,10 @@ export function lowApproach(p, o, floor) {
   if ((o.shape.bounds?.max.y ?? o.top) <= limit) return true
   const speed = Math.hypot(p.vx, p.vz)
   if (speed < 0.01) return false
+  // A wader can start inside overlapping padded bounds. Let the
+  // triangle solver handle an empty margin when leaving the scan.
+  if ((p.x - o.x) * p.vx + (p.z - o.z) * p.vz > 0 &&
+      (o.top <= floor + WAIST_HEIGHT || onFootprint(o, p.x, p.z, 0.22)) && o.shape.height(p.x, p.z) <= floor) return true
   const ahead = 0.41 / speed
   const lip = o.shape.height(p.x + ahead * p.vx, p.z + ahead * p.vz)
   return lip > floor && lip <= limit
@@ -206,7 +211,7 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
   if (blocked || (drop > 0.19 && p.launchIn > 0)) {
     // Above ground the broad ellipses are bypassed. Report the exact
     // obstructing scan, including a second shelf of the current support.
-    if (blocked && support.shape.face && support.top > oldFloor + STEP_HEIGHT) p.blockedRock = support
+    if (blocked) p.blockedRock = support
     p.x = x0
     p.z = z0
     return

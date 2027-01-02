@@ -1,3 +1,4 @@
+import { tryVault } from './vault.js'
 import { clamp, smooth } from './coast.js'
 import { lift, lean } from './climb-motion.js'
 import { findRoute, shelfRoutes, clearAscent, locate } from './climb-route.js'
@@ -616,6 +617,7 @@ export function autoClimb(p, forward, side, x0, z0, dt) {
   grip.hold += dt
   if (grip.hold < 0.075) return false
   for (const r of shelfRoutes(p, rock, heading)) if (mount(p, r)) return true
+  if (!rock.travel && tryVault(p, forward, side, false, rock)) return true
   grip.rejected = true
   return false
 }

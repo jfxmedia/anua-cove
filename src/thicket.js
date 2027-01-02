@@ -234,6 +234,9 @@ export function thicket(env, hosts, shoots, climbers = [], options) {
       // envelope around the stiff leaf bases and the original root position.
       const radius = min(0.098, 0.033 + 0.031 * height)
       const stem = trunk(x, z, 0, 0, radius, y + min(0.94, height * 0.69), 'palm')
+      // The collision envelope ends at the stiff leaf bases. A crossing
+      // must still clear the full palm, including the crown.
+      stem.crossingTop = y + height
       stem.clearance = 0.115 + 0.14 * smooth(0.68, 1.46, height)
       env.colliders.push(stem)
       // Taller palms add stem between leaf scars instead of growing
