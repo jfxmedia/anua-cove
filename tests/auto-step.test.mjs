@@ -143,10 +143,10 @@ test('headroom remains solid when a branch begins partway across a level tread',
   assert(!p.support && p.x < -1.5)
 })
 
-test('unreachable faces, narrow tips and steep scans block even at tiny substeps and permit retreat', () => {
+test('unreachable faces and steep scans block even at tiny substeps and permit retreat', () => {
   const cone = platform(1.8)
   cone.shape = rockShape(new ConeGeometry(0.6, 1.8, 32), 0, base + 0.9, z, 1, 0)
-  for (const obstacle of [platform(7), platform(0.29, 0.09), cone]) {
+  for (const obstacle of [platform(7), cone]) {
     const { p } = walker(obstacle)
     for (let i = 1; i <= 300; i++) {
       p.move({ forward: 1, side: 0 }, 1 / 144, i / 144)
@@ -214,5 +214,20 @@ test('automatic and Jump climbs require holds and clearance for both the pull an
     assert(!p.climb && !p.support && p.x < -0.6)
     assert(p.jump(2))
     assert(!p.climb && !p.support && p.x < -0.6 && p.launchIn > 0)
+  }
+})
+
+test('a shoe-width tip triggers a step across instead of a false plant or a permanent stop', () => {
+  for (const hz of [30, 60, 144]) {
+    const rock = platform(0.29, 0.09)
+    const { p } = walker(rock)
+    let route
+    for (let i = 1; i <= 3 * hz && p.x < 1.35; i++) {
+      p.move({ forward: 1, side: 0 }, 1 / hz, i / hz)
+      route ??= p.climb
+      assert(!p.support && !p.jumps && !p.airborne)
+    }
+    assert(route?.over && route.rock === rock && !route.plant)
+    assert(p.x >= 1.35 && !p.climb && !p.departed)
   }
 })
