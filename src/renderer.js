@@ -270,7 +270,7 @@ export function createView(
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
   const legacy = temporal && !spatialEnabled && !initialSampling && !motionStudy
-  const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
+  const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled, u)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   water.rafts.prepare(colliders)

@@ -31,19 +31,55 @@ void main(){
  gl_FragColor=vec4(floor(e)/255.,fract(e),0.,1.);
 }`
 
-// An energy-limited lens scatter from very bright sources. A tent at each
-// scale keeps isolated glints from becoming bright square blocks.
+// The scene stores compressed radiance in RGBA8. Extract individual
+// highlights before downsampling: bilinear filtering encoded samples first
+// would mix a tiny wet glint with dark foliage and suppress its contribution.
+// Each output covers the exact area of the source image even at odd sizes.
+const extractHalo = `
+uniform sampler2D source;
+uniform vec2 destination;
+varying vec2 coord;
+vec3 glint(ivec2 pixel){
+ vec3 c=readLight(texelFetch(source,pixel,0).rgb);
+ float l=dot(c,vec3(.2126,.7152,.0722));
+ return c*(smoothstep(.93,2.8,l)*min(1.,13./max(l,.001)));
+}
+void main(){
+ ivec2 src=textureSize(source,0),dst=ivec2(destination);
+ ivec2 cell=clamp(ivec2(coord*destination),ivec2(0),dst-ivec2(1));
+ vec3 c=vec3(0.);
+ // Most native display extents have exactly 2x2 footprints.
+ // This needs four unfiltered texel reads rather than nine bilinear taps.
+ if(all(equal(src,2*dst))){
+  ivec2 p=2*cell;
+  c=.25*(glint(p)+glint(p+ivec2(1,0))+glint(p+ivec2(0,1))+glint(p+ivec2(1,1)));
+ }else{
+  // Work in integer destination units. The final odd source column
+  // or row contributes proportionally instead of duplicating an edge.
+  ivec2 lo=cell*src,hi=(cell+ivec2(1))*src;
+  ivec2 first=lo/dst,end=(hi+dst-ivec2(1))/dst;
+  // Ratio 2: up to 3x3 source texels; compact ratio 3: up to 4x4.
+  // Source extents are clamped by the exact last-cell boundary.
+  for(int y=first.y;y<end.y;y++){
+   float wy=float(min(hi.y,(y+1)*dst.y)-max(lo.y,y*dst.y));
+   for(int x=first.x;x<end.x;x++){
+    float wx=float(min(hi.x,(x+1)*dst.x)-max(lo.x,x*dst.x));
+    c+=wx*wy*glint(ivec2(x,y));
+   }
+  }
+  c/=float(src.x)*float(src.y);
+ }
+ gl_FragColor=vec4(storeLight(c),1.);
+}`
+
+// Spread the isolated highlights at the next scales without another
+// nonlinear threshold. Retain the normalized tent and existing footprint.
 const spread = `
 uniform sampler2D source;
 uniform vec2 pixel;
 varying vec2 coord;
 vec3 tap(vec2 offset){
- vec3 c=readLight(texture2D(source,coord+offset*pixel).rgb);
- #ifdef THRESHOLD
-  float l=dot(c,vec3(.2126,.7152,.0722));
-  c*=smoothstep(.93,2.8,l)*min(1.,13./max(l,.001));
- #endif
- return c;
+ return readLight(texture2D(source,coord+offset*pixel).rgb);
 }
 void main(){
  vec3 c=tap(vec2(0.))*4.;
@@ -109,6 +145,7 @@ const finish = `
 uniform sampler2D source,smallHalo,wideHalo;
 uniform vec2 texelStep,displayStep;
 uniform float sharpen,sharpness;
+uniform vec2 haloGain;
 uniform bool temporal;
 varying vec2 coord;
 flat varying vec2 adaptation;
@@ -168,7 +205,9 @@ void main(){
  vec3 c=displayDetail(readLight(reconstruct(tap.rgb)),tap.a);
  vec3 tight=readLight(texture2D(smallHalo,coord).rgb);
  vec3 wide=readLight(texture2D(wideHalo,coord).rgb);
- c=(c*.985+tight*.036+wide*.017)*adaptation.x;
+ // Scatter only the thresholded, bounded scene radiance. Leave source
+ // contrast intact; postprocessing never makes wet diffuse material emit.
+ c=(c*.985+tight*haloGain.x+wide*haloGain.y)*adaptation.x;
  // Soft toe, steeper middle grey and a long shoulder. The small
  // cross-channel component keeps bright highlights from going neon.
  float l=dot(c,vec3(.2126,.7152,.0722));
@@ -178,7 +217,26 @@ void main(){
  float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  gl_FragColor=vec4(encoded+dither/255.,1.);
 }`
-export function exposure(compact, darkness = uniform(0), projection = null, spatial = false) {
+// Existing climate reservoirs are continuous at rain onset and after a
+// shower. Only adjust the scattering of already bright incident light;
+// do not use wetness as emission or mistake ambient haze for a light source.
+export function bloomGains(rainState, forestWeather, darkness, out = new T.Vector2()) {
+  const unit = x => Number.isFinite(x) ? Math.max(0, Math.min(1, x)) : 0
+  const rain = unit(rainState?.x), leaf = unit(rainState?.y), ground = unit(rainState?.z)
+  const cloud = unit(forestWeather?.w)
+  const fog = unit(forestWeather?.y), dew = unit(forestWeather?.x)
+  const day = 1 - unit(darkness) * .65
+  const wet = Math.max(leaf, dew * .45)
+  // A dry clear day favours a restrained tight lens halo. Rain scatters
+  // more widely; wet foliage remains glossy briefly after rain, and fog
+  // can linger over a wet floor. Dense cloud reduces direct highlights
+  // in the scene already: keep the gain change small and continuous.
+  const tight = .054 + .009 * wet * day
+  const wide = .010 + (.011 * fog + .006 * rain + .003 * ground) * day * (1 - .25 * cloud)
+  return out.set(tight, wide)
+}
+
+export function exposure(compact, darkness = uniform(0), projection = null, spatial = false, climate = null) {
   const make = (filter = T.LinearFilter) =>
     new T.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: filter, magFilter: filter })
   const camera = new T.Camera(),
@@ -217,7 +275,9 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
   for (let i = 0; i < 4; i++) {
     const out = make()
     const pixel = uniform(new T.Vector2())
-    const run = pass(spread, { source: uniform(input.texture), pixel }, i === 0 ? { THRESHOLD: 1 } : {})
+    const run = i === 0
+      ? pass(extractHalo, { source: uniform(input.texture), destination: pixel })
+      : pass(spread, { source: uniform(input.texture), pixel })
     targets.push({ out, pixel, run })
     input = out
   }
@@ -226,6 +286,7 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
     displayStep: uniform(new T.Vector2()),
     sharpen: uniform(0),
     sharpness: uniform(0),
+    haloGain: uniform(new T.Vector2(.054,.010)),
     temporal: uniform(false),
     source: uniform(composite.texture),
     exposureMap: uniform(old.texture),
@@ -283,14 +344,20 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
       let w = width,
         h = height
       for (const [i, { out, pixel }] of targets.entries()) {
-        const ratio = i === 0 ? (compact ? 3 : 2) : 2
-        pixel.value.set((i === 0 ? 0.56 * ratio : 1.31) / w, (i === 0 ? 0.56 * ratio : 1.31) / h)
-        w = Math.ceil(w / ratio)
-        h = Math.ceil(h / ratio)
+        const downsample = i === 0 ? (compact ? 3 : 2) : 2
+        // Keep target costs proportional to the internal render size.
+        // The first filter covers the source pixels; later offsets follow
+        // the display scale instead of doubling in screen space at 50%.
+        const step = 1.31 * Math.max(.5, Math.min(1, ratio))
+        if (i !== 0) pixel.value.set(step / w, step / h)
+        w = Math.ceil(w / downsample)
+        h = Math.ceil(h / downsample)
+        if (i === 0) pixel.value.set(w, h)
         out.setSize(w, h)
       }
     },
     render(renderer, t, view, reconstructed = null) {
+      bloomGains(climate?.rainState.value, climate?.forestWeather.value, darkness.value, screen.haloGain.value)
       eye.dt.value = last < 0 || t < last ? -1 : Math.min(1, t - last)
       last = t
       eye.previous.value = old.texture

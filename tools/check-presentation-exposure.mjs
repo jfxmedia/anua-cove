@@ -78,7 +78,7 @@ try {
       }
       const target = device.createTexture({ size:[ow,oh],format:'rgba8unorm',usage:U.RENDER_ATTACHMENT|U.COPY_SRC })
       const read = device.createBuffer({ size:256*oh,usage:B.COPY_DST|B.MAP_READ })
-      const uniforms={ texelStep:[1/w,1/h],displayStep:[1/ow,1/oh],sharpen:[sharpen],sharpness:[sharpness],temporal:[+temporal] }
+      const uniforms={ haloGain:[.054,.01],texelStep:[1/w,1/h],displayStep:[1/ow,1/oh],sharpen:[sharpen],sharpness:[sharpness],temporal:[+temporal] }
       const binds = pair.map(({p,pipeline,uniform}) => {
         const f=new Float32Array(p.slots*4)
         f.set([ow,oh,-1,0])
