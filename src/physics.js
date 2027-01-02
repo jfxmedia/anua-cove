@@ -136,6 +136,8 @@ export class Walker {
       pitch,
       heading: yaw,
       pivot: 0,
+      turnRate: 0,
+      cutIntent: 0,
       turnRemaining: 0,
       steering: false,
       airborne: false,
@@ -392,15 +394,44 @@ export class Walker {
     const target = this.throwTime < 0.38 ? this.yaw : direction
     const arc = target - this.heading
     let delta = Math.atan2(sin(arc), cos(arc))
+    // At speed, the supporting foot changes before the next plant is
+    // recorded. Choose the side of the incoming shoe in late recovery.
+    const phase = this.gaitDistance % 1.5
+    const incoming = this.running > 0.55 && phase % 0.75 > 0.47
+    const cutSide = Math.sign(this.cutIntent) || ((phase < 0.75) !== incoming ? 1 : -1)
     // At a dead reversal either arc is valid. Open toward the trailing
     // leg so the planted foot stays outside instead of crossing the shin.
     if (!this.swimming && this.throwTime >= 0.38 && Math.abs(delta) > Math.PI - 0.04)
-      delta = (this.gaitDistance % 1.5 < 0.75 ? 1 : -1) * Math.abs(delta)
+      delta = cutSide * Math.abs(delta)
+    // During braking the feet are still moving the old way. Let the
+    // gaze pick up the requested exit before the velocity crosses zero.
+    // Resolve an ambiguous backstep on the same support as the hip turn.
+    const grounded = !this.swimming && !this.airborne && !this.launchIn && this.throwTime >= 0.38
+    this.cutIntent = 0
+    if (grounded && this.steering && this.stride > 0.4 && !this.blockedRock && !this.autoGrip) {
+      const yaw = this.yaw - this.heading
+      const x = sin(yaw), z = cos(yaw)
+      const angle = Math.atan2(forward * x - side * z, forward * z + side * x)
+      if (Math.abs(angle) > 1.2)
+        this.cutIntent = Math.abs(angle) > Math.PI - 0.04
+          ? cutSide * Math.abs(angle) : angle
+    }
+    // Begin the pivot as momentum drains instead of waiting for the
+    // velocity vector to flip. Feet still track actual displacement.
+    if (this.running > 0.45 && Math.abs(this.cutIntent) > 2.75 && Math.abs(delta) < 0.45 && moving > 0.06)
+      delta = this.cutIntent
     const rotation = delta * (1 - exp(-dt * (this.throwTime < 0.38 ? 26 : 15)))
     // Keep control response immediate while the pelvis turns through the
     // reversal. Otherwise the first frame alone can rotate a knee 80°.
     const limit = (this.swimming ? 5.4 : 10) * dt
-    const yawStep = clamp(rotation, -limit, limit)
+    let yawStep = clamp(rotation, -limit, limit)
+    // Accelerate the facing, not the stick or the translation. Never
+    // coast beyond the target if the player interrupts a cut.
+    if (grounded) {
+      const rate = Math.max(0, Math.sign(yawStep) * this.turnRate) + 165 * dt
+      yawStep = clamp(yawStep, -rate * dt, rate * dt)
+    }
+    this.turnRate = grounded ? yawStep / dt : 0
     this.heading += yawStep
     this.turnRemaining = delta - yawStep
     const pivot = this.swimming ? 0 : clamp((Math.abs(yawStep) / dt - 2) / 7)

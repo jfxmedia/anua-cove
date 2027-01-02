@@ -426,7 +426,9 @@ export function strides(world, legs) {
         const turn = angle(pose.heading - p.heading)
         const yaw = clamp(turn, -0.44, 0.44)
         const turnStep = (turning > 0.04 || leg.catchUp || (nearGrip && p.steering && !p.autoGrip && braking > 0.001)) && !reset && !p.airborne
-        const turnLimit = (4.6 + 4.6 * jog) * dt
+        // Running speed can carry a free shoe, not a planted one. Keep
+        // clearance corrections near a climbing grip at their original rate.
+        const turnLimit = (4.6 + (leg.active || nearGrip ? 4.6 : 0) * jog) * dt
         // A last-moment change of landing must not teleport the ankle.
         // Finish the adjustment even after the turn signal decays.
         leg.catchUp = false

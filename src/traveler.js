@@ -1,3 +1,4 @@
+import { armCarry } from './arm-carry.js'
 import { capture } from './capture.js'
 import { articulate } from './hands.js'
 import { armTakes } from './arm-takes.js'
@@ -104,6 +105,7 @@ export function traveler(world, env, loaded, u) {
   const guard = foliageGuard(env.brush, joints, legs, axes)
   const swingArms = jumpArms(legs, axes)
   const applyTake = armTakes(legs)
+  const carry = armCarry(legs)
   const armTarget = new Q(),
     armAngle = new T.Euler()
   const shoulder = new Q()
@@ -239,7 +241,8 @@ export function traveler(world, env, loaded, u) {
     const { load, drive: thrust, reach, tuck } = jump
     const brace = jump.brace
     const surge = (p.surge || 0) * (1 - reach) * landWeight
-    const gait = p.stride * (1 - reach) * landWeight
+    // Fade the last fraction before physics recenters the resting foot clock.
+    const gait = p.stride * (1 - reach) * landWeight * smooth(0.12, 0.38, p.stride)
     const phi = (tau * p.gaitDistance) / 1.5
     const jog = p.running * gait,
       wade = smooth(0.04, 0.82, p.depth) * gait
@@ -511,6 +514,7 @@ export function traveler(world, env, loaded, u) {
     hipHeight = pelvis + origin
     Hips.position.y = pelvis
     legs.forEach(solve)
+    carry(p, dt, distance)
     const shield = guard(p, time, y)
     Neck.rotateX(-0.12 * shield)
     Head.rotateX(-0.09 * shield)

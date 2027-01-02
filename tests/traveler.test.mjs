@@ -9,6 +9,7 @@ import { rockShape } from '../src/rock-shape.js'
 import { cove, land } from '../src/coast.js'
 import { footholds, seat } from '../src/footing.js'
 import { turnPose } from '../src/turn-pose.js'
+import { armCarry } from '../src/arm-carry.js'
 import { traveler } from '../src/traveler.js'
 
 const bytes = await readFile('public/assets/traveler.glb')
@@ -630,5 +631,79 @@ test('water samples this step’s limb positions before the camera chooses a vie
     assert.equal(early.rig.actor.visible, show)
     assert.deepEqual(early.soles, ordinary.soles)
     assert.deepEqual(early.heels, ordinary.heels)
+  }
+})
+
+test('a sprint reversal builds rotation over the outside support and recovers speed', () => {
+  for (const hz of [30, 60, 144]) {
+    const sides = new Set()
+    let loaded = 0, turning = 0
+    for (const start of [0.5, 0.6, 0.74, 0.825, 0.875, 1, 1.115, 1.18, 1.32]) {
+      const { p, rig, pose, bone, soles } = fixture()
+      const heading = -Math.PI / 2
+      Object.assign(p, { x: -8.25, z: 4, heading, yaw: heading })
+      pose(0)
+      let previous = heading, rate = 0, peak = 0
+      for (let frame = 1; frame <= hz * (start + 0.76); frame++) {
+        const t = frame / hz
+        p.move({ forward: t < start ? 1 : -1, side: 0, fast: true }, 1 / hz, t)
+        pose(t)
+        const right = new T.Vector3(1, 0, 0).applyQuaternion(bone('Hips').getWorldQuaternion(new T.Quaternion()))
+        const yaw = Math.atan2(-right.z, right.x)
+        const speed = hz * Math.atan2(Math.sin(yaw - previous), Math.cos(yaw - previous))
+        if (t >= start) peak = Math.max(peak, Math.abs(speed - rate) * hz)
+        previous = yaw
+        rate = speed
+        if (p.pivot > 0.2 && Math.abs(p.heading - heading) < 2.98) {
+          const side = Math.sign(p.heading - heading)
+          sides.add(side)
+          turning++
+          if ((side > 0 ? soles.z : soles.x) !== 100) loaded++
+        }
+      }
+      assert(peak < 260, 'pelvis snapped at ' + hz + ' Hz: ' + peak)
+      assert(p.vx < -3.4 && Math.abs(p.heading - heading) > 3)
+      rig.dispose()
+    }
+    assert.equal(sides.size, 2)
+    assert(loaded > 0.74 * turning, 'outside sole rarely close to ground: ' + loaded / turning)
+  }
+})
+
+test('a raised or sliding outside foot cannot supply a braking dip by itself', () => {
+  const p = { pivot: 1, stride: 1, swimBlend: 0, turnRemaining: Math.PI / 2 }
+  const left = { lift: 1 }, right = { lift: 0, kick: 0.08 }
+  assert.equal(turnPose()(p, 1 / 30, 0, left, right, 3).drop, 0)
+  right.kick = 0
+  right.catchUp = true
+  assert.equal(turnPose()(p, 1 / 30, 0, left, right, 3).drop, 0)
+  right.catchUp = false
+  assert(turnPose()(p, 1 / 30, 0, left, right, 3).drop > 0.02)
+})
+
+test('arm carry follows a moving target across frame rates and yields to contact poses', () => {
+  for (const hz of [20, 30, 60, 144]) {
+    const chain = ['clavicle', 'arm', 'elbow', 'hand'].map(() => new T.Object3D())
+    const [clavicle, arm, elbow, hand] = chain
+    const carry = armCarry([{ clavicle, arm, elbow, hand }])
+    const p = { throwTime: 1, landedAgo: 1 }
+    for (let i = 0; i <= hz; i++) {
+      for (const bone of chain) bone.rotation.x = i / hz
+      carry(p, 1 / hz, 0)
+    }
+    assert(clavicle.rotation.x > arm.rotation.x && arm.rotation.x > elbow.rotation.x)
+    assert(Math.abs(hand.rotation.x - 0.958) < 0.0001)
+    hand.rotation.x = 1
+    carry(p, 0, 0)
+    assert(Math.abs(hand.rotation.x - 0.958) < 0.0001)
+    hand.rotation.x = -0.5
+    carry({ ...p, throwTime: 0.05 }, 1 / hz, 0)
+    assert(Math.abs(hand.rotation.x + 0.5) < 1e-6)
+    hand.rotation.x = 0.4
+    carry(p, 1 / hz, 0)
+    assert(Math.abs(hand.rotation.x - 0.4) < 1e-6)
+    hand.rotation.x = -1
+    carry(p, 1 / hz, 2)
+    assert(Math.abs(hand.rotation.x + 1) < 1e-6)
   }
 })
