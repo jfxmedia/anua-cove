@@ -9,6 +9,7 @@ import { rainFieldGLSL } from './shower-field.js'
 import { sprayLightGLSL } from './spray-light.js'
 
 const stemsAt = 5, leavesAt = 12
+const matureAt = .024, silhouetteAt = 2.3
 const capacity = 8192
 export function mossRoots(bytes) {
   const data = new DataView(bytes)
@@ -22,71 +23,107 @@ export function mossRoots(bytes) {
       data.getUint8(i + 8) - 127).normalize()
     const edge = data.getUint8(i + 9) / 255, cover = data.getUint8(i + 10) / 255
     const seed = data.getUint8(i + 11)
-    const size = .006 + .005 * cover + .007 * ((seed * 71) % 256) / 256 + .006 * edge
-    roots.push({ point, size, normal, edge, seed })
+    const juvenile = .006 + .005 * cover + .007 * ((seed * 71) % 256) / 256 + .006 * edge
+    const patch = Math.sin(21*point.z + 13*point.y)+Math.sin(17*point.x-25*point.y+8*point.z)
+    const fan = Math.abs(normal.y)<.30 && point.y<1.62 && edge<.6 &&
+      Math.sin(11*point.z+14*point.y)+Math.sin(17*point.x-21*point.y)>.94
+    const upright = !fan && normal.y+.36*edge<.26+.24*patch+.18*(cover-.5)+.16*(seed/256-.5)
+    const size = fan ? .008+.002*seed/255 : (seed*53%256)<10+10*cover+19*edge ? .019+.68*juvenile : juvenile
+    roots.push({point,size,normal,edge,seed,upright,fan})
   }
   return roots
 }
 
-// Two nested levels share the same arch. The blades attach at interpolated
-// stem centres so their bases stay on the stem even under a heavy film.
-function tuft(blades) {
-  const pos = [], offset = [], uv = [], index = []
-  function vertex(p, d, t, tip) {
-    pos.push(p.x, p.y, p.z)
-    offset.push(...d)
-    uv.push(t, tip)
-    return uv.length / 2 - 1
+// Three growth-form proxies share topology, including true lateral forks,
+// ascending turf and minute, two-ranked Fissidens fans on humid risers.
+function form(kind, blades) {
+  const turf=kind===1, fan=kind===2
+  const paths=fan?[
+    [[-.09,-.03,.02],[-.085,.046,.13],[-.05,.08,.23],[.015,.086,.33]],
+    [[.065,-.03,0],[.092,.062,.07],[.14,.10,.165],[.21,.12,.23]],
+    [[.12,-.03,.10],[.12,.05,.19],[.155,.066,.25],[.19,.09,.36]],
+  ]:turf?[
+    [[0,-.055,0],[.025,.28,-.02],[.01,.62,-.09],[-.04,.83,-.29]],
+    [[-.05,-.04,.03],[-.17,.21,.085],[-.25,.42,.04],[-.26,.55,-.10]],
+    [[.06,-.05,-.04],[.19,.25,-.035],[.26,.51,-.13],[.24,.69,-.26]],
+  ]:[
+    [[0,-.045,0],[-.045,.116,.30],[.02,.184,.58],[.16,.20,.91]],
+    [[-.045,.116,.30],[-.23,.132,.39],[-.38,.17,.53],[-.44,.22,.70]],
+    [[.02,.184,.58],[.21,.19,.61],[.35,.244,.68],[.43,.267,.77]],
+  ]
+  const pos=[],offset=[],uv=[],index=[]
+  function vertex(p,d,t,tip,buried){
+    pos.push(...p);offset.push(...d,buried);uv.push(t,tip);return uv.length/2-1
   }
-  for (let j = 0; j < 3; j++) {
-    const side = [0, -.48, .39][j], height = [1, .76, .83][j], lean = [.78, .41, -.32][j]
-    const points = [0, 1/3, 2/3, 1].map(t =>
-      new T.Vector3(side*t, height*t*(1.65-1.12*t)-.055, lean*t*t))
-    if (!blades) {
-      for (let i = 0; i <= 3; i++) {
-        const r = .031 - .007*i, p = points[i]
-        const tangent = points[Math.min(i+1,3)].clone().sub(points[Math.max(i-1,0)]).normalize()
-        const axis = new T.Vector3(1,0,0).cross(tangent).normalize()
-        const width = tangent.clone().cross(axis)
-        const k = vertex(p, width.clone().multiplyScalar(r), i/3, 0)
-        for (const sign of [-1,1])
-          vertex(p, width.clone().multiplyScalar(-.5*r).addScaledVector(axis, sign*.866*r), i/3, 0)
-        if (i) for (let a = 0; a < 3; a++) {
-          const b = (a+1)%3
-          index.push(k+a-3,k+b-3,k+a, k+a,k+b-3,k+b)
+  const axis=turf?new T.Vector3(0,0,1):new T.Vector3(0,1,0)
+  for(const [j,path] of paths.entries()){
+    const points=path.map(p=>new T.Vector3(...p))
+    const scale=[1,.86,.78][j]
+    const frames=points.map((p,i)=>{
+      const f=points[Math.min(3,i+1)].clone().sub(points[Math.max(0,i-1)]).normalize()
+      const side=f.clone().cross(axis).normalize()
+      return {f,side,lift:side.clone().cross(f)}
+    })
+    if(!blades){
+      for(let i=0;i<=3;i++){
+        const {side,lift}=frames[i],r=scale*(fan?[.009,.022,.048,.008]:[.024,.051,.063,.012])[i]
+        const k=uv.length/2
+        for(let a=0;a<3;a++){
+          const angle=a*2*Math.PI/3+.41*i+.76*j
+          vertex(points[i],side.clone().multiplyScalar(r*Math.cos(angle)).addScaledVector(lift,r*Math.sin(angle)*(turf?.94:.52)),i/3,0,!i&&(fan||turf||!j)?1:0)
+          if(i){const b=(a+1)%3;index.push(k+a-3,k+b-3,k+a,k+a,k+b-3,k+b)}
         }
       }
-    } else {
-      for (let i = 0; i < 10; i++) {
-        const t = .19 + .088*i, seg = Math.floor(t*3)
-        const p = points[seg].clone().lerp(points[seg+1], t*3-seg)
-        const x = (i%2 ? 1 : -1)*(.095-.025*t), z = .038*Math.cos(i*2+j)
-        const k = vertex(p, [0,0,0], t, 0)
-        vertex(p, [x*.58,.048,z-.031], t, .52)
-        vertex(p, [x*.58,.048,z+.031], t, .52)
-        vertex(p, [x,.097-.053*t,z+.057*lean], t, 1)
-        index.push(k,k+1,k+2, k+1,k+3,k+2)
+    }else{
+      for(let i=0;i<10;i++){
+        const t=.22+.76*(1-((9-i)/9)**1.32),seg=Math.floor(t*3)
+        const {f,side,lift}=frames[seg],p=points[seg].clone().lerp(points[seg+1],t*3-seg)
+        const a=turf?2.40*i+j:Math.PI*(i%2)+(fan?.06:.32)*Math.sin(i*1.76+j)
+        const outward=side.clone().multiplyScalar(Math.cos(a)).addScaledVector(lift,Math.sin(a))
+        const tip=f.clone().multiplyScalar(fan?.041:turf?.104:.058)
+          .addScaledVector(outward,fan?.058*(.60+.4*t):(.104-.053*t)*(turf?1:1.21))
+          .addScaledVector(axis,fan?.003:turf?-.023:.027).multiplyScalar(scale)
+        const width=turf?f.clone().cross(outward).multiplyScalar(scale*.022):lift.clone().cross(tip).setLength(scale*(fan?.027:.034))
+        const rim=tip.clone().multiplyScalar(fan?.74:turf?.44:.51).addScaledVector(turf?outward:lift,(fan?.008:.021)*scale)
+        const buried=fan||turf||!j?Math.max(0,1-3*t):0
+        const k=vertex(p,[0,0,0],t,0,buried)
+        vertex(p,rim.clone().sub(width),t,.48,buried)
+        vertex(p,rim.add(width),t,.48,buried)
+        vertex(p,tip,t,1,buried)
+        index.push(k,k+1,k+3,k,k+3,k+2)
       }
     }
   }
-  const g = new T.InstancedBufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3))
-  g.setAttribute('bladeOffset', new T.Float32BufferAttribute(offset, 3))
-  g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
-  g.setIndex(index)
-  return g
+  return {pos,offset,uv,index}
+}
+function tuft(blades){
+  const mat=form(0,blades),turf=form(1,blades),fan=form(2,blades)
+  const g=new T.InstancedBufferGeometry()
+  const attr=(name,data,n)=>g.setAttribute(name,new T.Float32BufferAttribute(data,n))
+  attr('position',mat.pos,3);attr('bladeOffset',mat.offset,4)
+  attr('turfPosition',turf.pos,3);attr('turfOffset',turf.offset,4);attr('uv',mat.uv,2)
+  // Signed 8-bit displacement components packed exactly into one float.
+  // The third form needs only one extra stream, staying within eight.
+  const mini=[],byte=x=>Math.round(128+255*x)
+  for(let i=0;i<fan.pos.length/3;i++){
+    const k=i*4;mini.push(...fan.pos.slice(i*3,i*3+3),byte(fan.offset[k])+256*byte(fan.offset[k+1])+65536*byte(fan.offset[k+2]))
+  }
+  attr('fanShape',mini,4);g.setIndex(mat.index);return g
 }
 
 const vertex = fallsLightGLSL + rainFieldGLSL + waterShelterGLSL + `
 uniform vec4 fallSpray[3];
 uniform float focal;
 attribute vec4 root,faceSeed;
-attribute vec3 bladeOffset;
+attribute vec3 turfPosition;
+attribute vec4 bladeOffset,turfOffset,fanShape;
 varying vec3 point,shelter;
 varying vec4 growth;
 void main(){
  vec3 n=faceSeed.xyz,p=root.xyz;
- float seed=fract(faceSeed.w),lip=floor(faceSeed.w)/255.;
+ float seed=fract(faceSeed.w),kind=floor(faceSeed.w/256.);
+ float turf=1.-abs(kind-1.),fan=step(1.5,kind);
+ float lip=(floor(faceSeed.w)-256.*kind)/255.;
  float spray=max(wallSpray(p,n,fallSpray[0]),max(wallSpray(p,n,fallSpray[1]),wallSpray(p,n,fallSpray[2])));
  spray=max(spray,max(wallRunoff(p,fallSpray[0]),wallRunoff(p,fallSpray[1])));
  spray=max(spray,.67*bankMist(p,n,fallSpray[0],fallSpray[1],fallSpray[2]));
@@ -96,23 +133,31 @@ void main(){
  if(dot(tangent,tangent)<.001)tangent=vec3(0.,0.,1.);
  tangent=normalize(tangent);
  vec3 side=cross(n,tangent);
- float angle=(seed-.5)*mix(6.283,1.28,lip);
+ float angle=(seed-.5)*mix(6.283,1.28,max(lip,turf*.82));
  vec3 along=cos(angle)*tangent+sin(angle)*side;
  float px=focal*root.w/max(.001,-(viewMatrix*vec4(p,1.)).z);
- float shoot=smoothstep(${stemsAt}.,9.,px);
+ float shoot=fan>0.?smoothstep(3.,5.,px):root.w>${matureAt}?smoothstep(${silhouetteAt},4.,px):smoothstep(${stemsAt}.,9.,px);
  float blade=step(.01,uv.y);
- vec3 d=bladeOffset;
- d.xz*=mix(1.,.59+.65*wet,blade);
- d*=mix(1.,smoothstep(${leavesAt}.,18.,px),blade);
- vec3 arc=position+d;
- arc.z*=.72+.62*lip;
- // Piecewise linear sag follows the same three joints as the stem.
- float sag=(uv.x+2.*max(0.,uv.x-1./3.)+2.*max(0.,uv.x-2./3.))/3.;
+ vec3 stem=mix(position,turfPosition,turf);
+ vec4 shape=mix(bladeOffset,turfOffset,turf);
+ if(fan>0.){
+   stem=fanShape.xyz;
+   vec3 codes=floor(fanShape.www/vec3(1.,256.,65536.));
+   shape=vec4((mod(codes,256.)-128.)/255.,max(0.,1.-3.*uv.x));
+ }
+ vec3 d=shape.xyz;
+ float envelope=1.+.84*(1.-smoothstep(3.,14.,px));
+ d*=mix(envelope,(.75+.35*wet)*smoothstep(mix(12.,7.,fan),mix(18.,10.,fan),px),blade);
+ vec3 arc=stem+d;
+ arc.x*=mix(.79,1.18,fract(seed*17.))*(seed<.5?-1.:1.);
+ arc.x+=arc.z*(fract(seed*7.)-.5)*.32;
+ arc.z*=mix(.84,1.16,fract(seed*11.));
+ arc.y*=mix(.87,1.12,fract(seed*13.));
  vec3 delta=arc.x*cross(n,along)+arc.y*n+arc.z*along;
- delta.y-=(.055+.16*lip)*wet*sag;
- point=p+root.w*shoot*delta;
+ delta.y-=wet*(.06+.13*lip)*arc.z*(1.-turf);
+ point=p+shoot*(root.w*delta-mix(.0016,.0006,fan)*shape.w*n);
  shelter=waterShelter(p);
- growth=vec4(uv,wet,seed);
+ growth=vec4(uv,wet,.8*seed+kind*1.2);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
@@ -126,7 +171,11 @@ void main(){
  if(dot(n,v)<0.)n=-n;
  float wet=growth.z;
  float tip=.52*growth.x+.48*growth.y;
- vec3 pigment=mossColor(.32+.34*growth.w+.32*growth.x,tip,wet);
+ float kind=floor(growth.w/1.2),turf=1.-abs(kind-1.);
+ vec3 pigment=mossColor(.32+.425*(growth.w-kind*1.2)+.32*growth.x,tip,wet);
+ pigment*=mix(vec3(1.06,.77,.68),vec3(1.),smoothstep(.04,.50,growth.x));
+ pigment*=mix(vec3(1.),vec3(1.10,1.04,1.21),turf*tip);
+ pigment*=mix(vec3(1.),vec3(1.15,1.07,.83),step(1.5,kind)*tip);
  float lit=visibility(point,n,skyAccess(shelter,vec2(0.)));
  vec3 fill=ambient*sprayFill(shelter,n);
  vec3 col=pigment*(.44+.56*growth.x)*(fill+direct*lit*(.12+.88*sat(dot(n,sun))));
@@ -156,7 +205,7 @@ function batch(world, material, blades) {
       dirty = Math.min(dirty, i)
       const { point, size, normal, edge, seed } = item
       root.setXYZW(i, point.x, point.y, point.z, size)
-      face.setXYZW(i, normal.x, normal.y, normal.z, Math.round(edge*255) + seed/256)
+      face.setXYZW(i, normal.x, normal.y, normal.z, (item.fan?512:item.upright?256:0)+Math.round(edge*255)+seed/256)
     },
     finish() {
       changedItems(root, count, dirty)
@@ -182,7 +231,13 @@ export function mossShoots(world, uniforms, request = fetch) {
       const file = 'moss-roots.bin'
       const response = await request(globalThis.anuaFiles?.[file] ?? './assets/' + file, { signal: controller.signal })
       if (!response.ok) throw Error('Missing spring moss')
-      select = detailClusters(mossRoots(await response.arrayBuffer()), 1.7, stemsAt)
+      const roots=mossRoots(await response.arrayBuffer())
+      const outer=detailClusters(roots.filter(r=>r.size>matureAt),1.7,silhouetteAt)
+      const inner=detailClusters(roots.filter(r=>r.size<=matureAt&&!r.fan),1.7,stemsAt)
+      const fans=detailClusters(roots.filter(r=>r.fan),1.7,3)
+      select=(camera,view,focal,emit)=>{
+        outer(camera,view,focal,emit);inner(camera,view,focal,emit);fans(camera,view,focal,emit)
+      }
     } catch {
       retry = performance.now() + 10000
     } finally {
@@ -191,7 +246,7 @@ export function mossShoots(world, uniforms, request = fetch) {
   }
   function emit(item, pixels) {
     stems.add(item)
-    if (pixels > leavesAt) leaves.add(item)
+    if (pixels > (item.fan?7:leavesAt)) leaves.add(item)
   }
   return {
     stems: stems.mesh, leaves: leaves.mesh,

@@ -3,19 +3,20 @@
 export const mossHabitatGLSL = `
 float mossCover(vec3 p,float up,float path,float cleft,float restDepth,float sky,
                 float lobes,float shoots){
- // The humid strip beside the chute narrows towards the high sill.
- // Leave the polished jet cores, submerged toe and deep soffits bare.
- float bank=abs(p.z)+.13*(.5-lobes);
- float side=smoothstep(.11,.38,abs(p.z)+.11*cleft+.09*(lobes-.5));
- float reach=1.-smoothstep(.83,1.26,bank+.19*max(0.,p.y-1.28));
- float above=smoothstep(.045,.21,-restDepth)*(1.-smoothstep(1.57,1.92,p.y));
+ // Stable refuges on the flanks of the surveyed runoff. Clefts shelter
+ // vertical fans and wick water farther than convex, sunlit stone does.
+ float pocket=clamp(.78*cleft+.24*max(0.,up)+.27*(1.-sky),0.,1.);
+ float margin=abs(p.z)+.19*(.5-lobes)-.22*pocket;
+ float side=smoothstep(.12,.37,abs(p.z)+.08*cleft+.11*(lobes-.5));
+ float reach=1.-smoothstep(.65,1.25,margin+.26*max(0.,p.y-1.28));
+ // Leave the exposed plunge toe, polished channels and deep soffits bare.
+ float toe=.13*(1.-smoothstep(.38,.84,abs(p.z)))*(1.-pocket);
+ float above=smoothstep(.075,.22,-restDepth-toe)*(1.-smoothstep(1.55,1.89,p.y));
  float splash=side*reach*above*smoothstep(-.68,-.12,up);
- float shelter=clamp(.75*cleft+.35*max(0.,up)+.19*(1.-sky),0.,1.);
- float scour=smoothstep(.35,.82,path-.15*cleft);
- // Fine shoots feather the margin. Rock hollows and inclined shelves
- // can support a continuous centre with occasional windows of stone.
- float density=.72*lobes+.28*shoots+.21*shelter+.30*splash;
- return (1.-scour)*splash*smoothstep(.72,.99,density);
+ float scour=smoothstep(.26,.65,path-.10*cleft);
+ // Favour broad, connected colonies. Keep leaf-scale noise at the margin.
+ float density=.80*lobes+.16*shoots+.28*pocket+.33*splash;
+ return (1.-scour)*splash*smoothstep(.74,.98,density);
 }
 vec3 mossColor(float light,float tip,float water){
  vec3 body=mix(vec3(.027,.050,.013),vec3(.108,.204,.041),light);

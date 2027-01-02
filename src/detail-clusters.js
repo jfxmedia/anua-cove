@@ -1,6 +1,6 @@
 // Fixed roots with optional additive geometry. Reject entire subtrees before
 // testing individual projected lengths. Output order stays stable as we turn.
-import { Box3, Vector3 } from 'three'
+import { Box3, Sphere, Vector3 } from 'three'
 
 export function detailClusters(items, reach, minimum) {
   const span = new Vector3()
@@ -25,6 +25,7 @@ export function detailClusters(items, reach, minimum) {
     return node
   }
   const root = build(items.slice())
+  const bounds = new Sphere()
   function visit(node, view, v, focal, emit) {
     const { min, max } = node.box
     const depth = -v[14] - v[2] * (v[2] > 0 ? max.x : min.x)
@@ -35,6 +36,9 @@ export function detailClusters(items, reach, minimum) {
         const p = item.point
         const z = -v[14] - v[2] * p.x - v[6] * p.y - v[10] * p.z
         if (z < -reach * item.size || z * minimum >= focal * item.size) continue
+        // A close, oblique view can straddle many clusters. Cull their
+        // offscreen members without dropping tips that cross the frame.
+        if (!view.intersectsSphere(bounds.set(p, reach * item.size))) continue
         emit(item, focal * item.size / Math.max(.001, z))
       }
     } else {
