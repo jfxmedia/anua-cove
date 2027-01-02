@@ -107,7 +107,8 @@ export function rockHierarchy({ source, attributes, strips }) {
   caps(source.length)
   if (next !== source.length) throw Error('Incomplete spring rock hierarchy')
   const coarse = reduceRocks(attributes, indices, clusters)
-  return { clusters, cores, indices, attributes, coarse }
+  const distant = reduceRocks(attributes, indices, clusters, 'distant', .004)
+  return { clusters, cores, indices, attributes, coarse, distant }
 }
 
 // Reuse staging memory. The only new vertices are shared by the two
