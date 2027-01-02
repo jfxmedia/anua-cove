@@ -74,6 +74,7 @@ export async function assets(progress, compressed) {
     'foam',
     'shore-bubbles',
     'intertidal',
+    'falls-moss',
     'shell-n',
     'tree-n',
     'capillary',

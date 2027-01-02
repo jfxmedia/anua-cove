@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import sharp from 'sharp'
 import { definesFor } from '../gpu/layout.js'
 import { textureRequirements } from '../gpu/texture-limits.js'
 import { cascadeFlow, rate, trajectory } from '../src/cascade.js'
@@ -14,7 +15,7 @@ import { makeSurface } from '../src/surfaces.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
 const colliders = []
-const textures = { reef: {}, 'reef-n': {} }
+const textures = { reef: {}, 'reef-n': {}, 'falls-moss': {} }
 let mesh
 fallsGeology({
   colliders,
@@ -152,6 +153,7 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   assert(mesh.cast && mesh.reflect)
   assert.equal(mesh.material.uniforms.albedo.value, textures.reef)
   assert.equal(mesh.material.uniforms.normalTex.value, textures['reef-n'])
+  assert.equal(mesh.material.uniforms.fallsMoss.value, textures['falls-moss'])
   function program(material) {
     return compile({
       defines: definesFor({ material }),
@@ -165,7 +167,7 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   assert(!bindings.includes('waveMap'), 'this outcrop uses only the freshwater chart')
   assert.doesNotMatch(lit.vertex, /seaHeight_/)
   assert.match(lit.vertex, /creekHeight_/)
-  for (const key of ['poolMap', 'albedo', 'normalTex', 'intertidal']) assert(bindings.includes(key))
+  for (const key of ['poolMap', 'albedo', 'normalTex', 'intertidal', 'fallsMoss']) assert(bindings.includes(key))
   // Wet grooves see the sky even in a leaf shadow. The solar disc is
   // represented by the shadowed direct lobe, never by a second sky glint.
   const desktop = makeSurface({ multisample: { value: true } }, textures, 'strata',
@@ -173,6 +175,8 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   for (const shader of [lit, program(desktop)]) {
     assert.deepEqual(shader.textures.map(t => t.name), bindings)
     assert(shader.uniforms.some(u => u.name === 'fallSpray' && u.count === 3))
+    assert.match(shader.fragment, /mossCover_/)
+    assert.match(shader.fragment, /mossColor_/)
     assert.match(shader.fragment, /wallGrain_/)
     assert.match(shader.fragment, /wallSpray_/)
     assert.match(shader.fragment, /reflectedFall_/)
@@ -183,7 +187,8 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   const cliff = makeSurface({ multisample: { value: false } }, textures, 'strata',
     ['LIMESTONE', 'TUFA', 'CLIFF', 'LOCAL_COLOR', 'RANGE_FADE'])
   const coastal = program(cliff)
-  assert.doesNotMatch(coastal.fragment, /stoneGap/)
+  assert.doesNotMatch(coastal.fragment, /stoneGap|mossCover_/)
+  assert(!coastal.textures.some(t => t.name === 'fallsMoss'))
   assert.doesNotMatch(coastal.fragment, /wallGrain_|wallSpray_|reflectedFall_/)
   assert(!coastal.uniforms.some(u => u.name === 'fallSpray'))
   assert(coastal.textures.some(t => t.name === 'waveMap'), 'shore limestone retains its original optics')
@@ -247,7 +252,8 @@ test('every spring boulder vertex can sample the creek directly, including the c
   const source = mesh.material.fragmentShader
   // By construction biomass depends on stable rock, retained moisture
   // and surveyed tracks, not the instantaneous wash or shining coat.
-  assert.match(source, /float moss=root\*refuge\*smoothstep/)
+  assert.match(source, /float moss=mossCover\(local,geometric.y,path,cleft,restDepth,sat\(roomLight.r\),\s*clump\+\.25\*fleck,shoot.r\);/)
+  assert.match(source, /float soakedMat=smoothstep\(\.17,\.97,wet\);/)
   assert.match(source, /float algae=\.72\*smoothstep\(\.02,\.32,fleck\+\.36\*retained\)\*retained\*refuge;/)
   assert.match(source, /wet=sat\(\.09\+\.14\*humidity\+\.23\*fissure\+\.21\*path\+\.36\*retained\+\.56\*wash\);/)
   assert.match(source, /film=\(1\.-subsurface\)\*coat;/)
@@ -276,4 +282,25 @@ test('turning away from the outcrop cannot move the stone contacts under a throw
     assert.deepEqual(contact(), before)
   }
   tiles.dispose(g)
+})
+
+test('waterfall moss retains open rock, raised blades and clumps across texture repeats', async () => {
+  const { data, info } = await sharp('public/assets/falls-moss.webp').raw().toBuffer({ resolveWithObject: true })
+  const { width, height, channels } = info
+  assert.deepEqual([width, height, channels], [1024, 1024, 3])
+  for (let c = 0; c < channels; c++) {
+    let low = 0, high = 0, seam = 0, variation = 0
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = channels * (y * width + x) + c
+      if (data[i] < 60) low++
+      if (data[i] > 180) high++
+      const dx = Math.abs(data[i] - data[x ? i - channels : i + channels * (width - 1)])
+      const dy = Math.abs(data[i] - data[y ? i - channels * width : i + channels * width * (height - 1)])
+      variation += dx + dy
+      if (!x) seam += dx
+      if (!y) seam += dy
+    }
+    assert(low > .06 * width * height && high > .06 * width * height)
+    assert(seam / (width + height) < 1.6 * variation / (2 * width * height))
+  }
 })
