@@ -75,6 +75,16 @@ test('a retired tip loses its thread, then free beads outlive the stretched neck
   assert.deepEqual(count(.4, 7), [0, 0])
 })
 
+test('a fine neck pinches off earlier, leaving its free bead on the arc', () => {
+  const skin = cascadeSkin()
+  const fine = { ...crown, width: .17 }
+  assert(draw(skin, .022, [fine]).threads.length > 0)
+  const { threads, beads } = draw(skin, .055, [fine])
+  assert.equal(threads.length, 0)
+  assert.equal(beads.length, 3 * 144)
+  assert(draw(skin, .055, [crown]).threads.length > 0)
+})
+
 test('fully populated crowns stay within the original five rows and 16-bit draw budget', () => {
   const skin = cascadeSkin()
   const { threads, beads } = draw(skin, .05, Array(maxFans).fill(crown))

@@ -196,7 +196,10 @@ export function plungeAir(creek) {
     p.x += p.vx * dt
     p.z += p.vz * dt
     if (!p.age) {
-      p.depth = max(0, p.depth + (p.down - p.slip - .095 * lift) * dt)
+      // The rising column picks up pockets only after they turn out
+      // of the jet. Buoyant slip continues after the surge dissipates.
+      const rise = lift * (.095 + .52 * wet.updraft)
+      p.depth = max(0, p.depth + (p.down - p.slip - rise) * dt)
       p.down *= p.drag
       p.air *= 1 - .008 * lift
     }
