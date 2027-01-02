@@ -1,3 +1,4 @@
+import { pathBlocked } from './bird-clearance.js'
 import { clamp, smooth } from './coast.js'
 import { steer, threadCanopy, closeWings, watchAhead } from './grackle-gaps.js'
 import { landingResponse, landingSpace } from './grackle-landing.js'
@@ -59,7 +60,7 @@ function clearWalker(from, a, b, to, player, bearing, radius) {
   if (!player) return
   const ceiling = player.y ?? 2
   if (Math.min(from.y, to.y) > ceiling + 0.4) return
-  const room = Math.min(0.82, 0.86 * distance(from, player))
+  const room = Math.min(0.95, 0.98 * distance(from, player))
   let best = -1
   for (const offset of [0, 1.85, -1.85, 3, -3]) {
     const start = offset ? bend(from, to, 0.19, offset, bearing, radius) : a
@@ -68,7 +69,7 @@ function clearWalker(from, a, b, to, player, bearing, radius) {
     let gap = Infinity
     for (let i = 1; i < 32; i++) {
       const s = i / 32
-      if (mix(from.y, to.y, s) <= ceiling + 0.32)
+      if (mix(from.y, to.y, s) <= ceiling + 0.55)
         gap = Math.min(gap, distance(route(from, start, end, to, s), player))
     }
     if (gap > best) {
@@ -177,11 +178,13 @@ function obstructed(f, habitat, samples) {
   return false
 }
 
-function clearRoute(bird, f, samples) {
+function clearRoute(bird, f, samples, walker, emergency) {
   const clear = bird.habitat.canopy
     ? threadCanopy(f, bird.habitat, positionAt)
     : !obstructed(f, bird.habitat, samples)
-  return clear && !flightConflict(bird, f, positionAt) && !lowPass(bird, f)
+  if (!clear || flightConflict(bird, f, positionAt)) return false
+  if (!emergency && lowPass(bird, f)) return false
+  return !pathBlocked(f.from, walker, f.duration, (age) => positionAt(f, age))
 }
 
 // A pair of distant supports can still put a low crossing right in a
@@ -205,7 +208,7 @@ export function lowPass(b, f, start = f.push, end = f.duration) {
   return false
 }
 
-export function planFlight(bird, to, player, diverted = false) {
+export function planFlight(bird, to, player, diverted = false, emergency = false) {
   const from = { ...bird.position },
     d = distance(from, to)
   const climb = to.y - from.y,
@@ -231,7 +234,7 @@ export function planFlight(bird, to, player, diverted = false) {
   for (const offset of bends) {
     // Carry the incoming tangent into a go-around. The second control
     // still allows a turn to either side of an obstructing trunk.
-    const lead = Math.min(d * 0.35, bird.speed * 0.48)
+    const lead = Math.min(d * 0.35, bird.speed * (emergency ? 0.09 : 0.48))
     const a = diverted
       ? controlPoint(from.x + Math.sin(bird.yaw) * lead, from.z + Math.cos(bird.yaw) * lead, radius)
       : bend(from, to, 0.28, offset || width * sign, bearing, radius)
@@ -319,9 +322,9 @@ export function planFlight(bird, to, player, diverted = false) {
         const { start, half, coast } = cycles[0]
         swoop.cycles = [bout(start, start + half, coast)]
       }
-      if (clearRoute(bird, swoop, samples)) return swoop
+      if (clearRoute(bird, swoop, samples, player, emergency)) return swoop
     }
-    if (clearRoute(bird, f, samples)) return f
+    if (clearRoute(bird, f, samples, player, emergency)) return f
   }
   return null
 }

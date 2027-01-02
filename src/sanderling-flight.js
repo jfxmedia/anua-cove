@@ -1,22 +1,32 @@
 import { clamp, smooth } from './coast.js'
+import { pathBlocked } from './bird-clearance.js'
 import { angle } from './grackle-flight.js'
 import { highBeach } from './sanderling-shore.js'
 
-// Check a possible route against the trajectories already chosen by
-// earlier departures. A crossing is safe if the birds pass at different
-// heights. Only run this small look-ahead when selecting a new flight.
 function position(f, t, out) {
   const u = clamp((t - f.start) / f.duration)
-  const s = smooth(0, 1, u)
+  // A mid-flight diversion already has forward speed at the start.
+  const s = f.airborne ? u * (1 + u * (1 - u)) : smooth(0, 1, u)
   out.x = f.fromX + (f.x - f.fromX) * s
   out.z = f.fromZ + (f.z - f.fromZ) * s - 4 * s * (1 - s) * f.sweep
   out.y = f.fromY + (f.toY - f.fromY) * s + f.lift * 4 * u * (1 - u)
   return u
 }
 
-function crowded(route, birds, a, b) {
+// Alternate scratch points so both ends of each chord stay available.
+const one = {}, two = {}
+function intercepted(b, route, player, t, span) {
+  return pathBlocked(b, player, span, (lead, i) => {
+    const p = i % 2 ? one : two
+    position(route, t + lead, p)
+    return p
+  }, 0.92)
+}
+
+// Earlier departures reserve space along their whole trajectories.
+function crowded(route, birds, a, b, self) {
   for (const other of birds) {
-    if (!other.arc) continue
+    if (!other.arc || other === self) continue
     for (let j = 1; j <= 30; j++) {
       const t = route.start + route.duration * j / 30
       position(route, t, a)
@@ -46,8 +56,7 @@ function clearance(route, flock, p) {
 
 // Birds fan out at the destination. Reserve landing room and check the
 // moving player as well as the flights already crossing the beach.
-export function flush(b, flock, shore, player, t, copied) {
-  const roost = flock.goal
+function destination(b, flock, shore, player, t, roost) {
   const crossing = b.roost !== roost
   const { left, right } = roost ?? shore
   const sign = b.x > player.x ? 1 : -1
@@ -76,16 +85,33 @@ export function flush(b, flock, shore, player, t, copied) {
     if (merit <= best) continue
     const route = {
       x, z, roost, duration: 0.48 + d / (crossing ? 8.2 : 5.2), start: t,
-      fromX: b.x, fromY: b.y, fromZ: b.z, toY,
+      fromX: b.x, fromY: b.y, fromZ: b.z, toY, airborne: !!b.arc,
       lift: (crossing ? 1.15 : 0.55) + b.random() * 0.63,
       sweep: (crossing ? 1.4 : 0.43) + b.random() * 0.96,
     }
-    if (crossing && !clearance(route, flock, here)) continue
-    if (crowded(route, flock.birds, here, there)) continue
+    if (route.airborne) {
+      route.wings = b.flight
+      route.lift = Math.max(0.15, route.lift - 0.5 * (b.y - toY))
+      if (b.z > player.z) route.sweep *= -1
+    }
+    if ((crossing || route.airborne) && !clearance(route, flock, here)) continue
+    if (intercepted(b, route, player, t, route.duration)) {
+      // On a longer transit there can be room to climb over a walker.
+      if (route.duration < 1.5) continue
+      route.lift = Math.max(route.lift, 2.8)
+      if (!clearance(route, flock, here) || intercepted(b, route, player, t, route.duration)) continue
+    }
+    if (crowded(route, flock.birds, here, there, b)) continue
     landing = route
     best = merit
   }
+  return landing
+}
+
+export function flush(b, flock, shore, player, t, copied) {
+  const landing = destination(b, flock, shore, player, t, flock.goal)
   if (!landing) return false
+  const crossing = b.roost !== landing.roost
   b.arc = landing
   b.feed = null
   b.state = 'flush'
@@ -107,8 +133,28 @@ export function flush(b, flock, shore, player, t, copied) {
   return true
 }
 
-export function crossBeach(b, flock, shore, t, dt) {
-  const f = b.arc
+// If all the sand is occupied, break away and climb. While high, turn
+// back over the beach and keep looking instead of flying out to sea.
+function goAround(b, flock, shore, player, start) {
+  const { roost } = b.arc
+  const site = roost ?? shore
+  const high = b.y > (player.y ?? 1.62) + 0.65
+  const yaw = high ? Math.atan2((site.left + site.right) / 2 - b.x, (roost?.front ?? 0) - b.z) + 0.75
+    : Math.atan2(b.x - player.x, b.z - player.z)
+  const route = {
+    x: b.x + 2 * Math.sin(yaw), z: b.z + 2 * Math.cos(yaw),
+    fromX: b.x, fromY: b.y, fromZ: b.z, toY: (player.y ?? 1.62) + 1,
+    roost, start, duration: 0.55, airborne: true, wings: b.flight, retry: true, lift: 0.12, sweep: 0,
+  }
+  if (!clearance(route, flock, {})) {
+    route.x = b.x
+    route.z = b.z
+    route.lift = 0.12
+  }
+  return route
+}
+
+function approach(b, f, flock, shore, dt) {
   // Track the rising lip during final approach. Ease the legs down as
   // the wings brake. A surge can still provoke another run at touchdown.
   const edge = shore.sample(f.x, f.z, b.ahead)
@@ -116,12 +162,29 @@ export function crossBeach(b, flock, shore, t, dt) {
     : Math.min(highBeach, Math.max(f.z, edge.hazard + 0.22))
   if (flock.clear(f.x, safeZ)) f.z += (safeZ - f.z) * Math.min(1, 12 * dt)
   f.toY = flock.bed(f.x, f.z)
+}
+
+export function crossBeach(b, flock, shore, player, t, dt) {
+  let f = b.arc
+  if (!f.retry) approach(b, f, flock, shore, dt)
+  const start = Math.max(t - dt, f.start)
+  const end = f.start + f.duration
+  if ((f.retry && t >= end) || intercepted(b, f, player, start, Math.min(0.55, end - start))) {
+    let next = destination(b, flock, shore, player, start, f.roost)
+    if (!next && f.roost !== b.roost) next = destination(b, flock, shore, player, start, b.roost)
+    if (!next) next = goAround(b, flock, shore, player, start)
+    const extra = start + next.duration - end
+    b.resume += extra
+    b.nextFlight += extra
+    b.arc = f = next
+  }
   const prevX = b.x, prevZ = b.z
   const u = position(f, t, b)
   const yaw = u === 0 ? b.yaw : Math.atan2(b.x - prevX, b.z - prevZ)
   const turn = clamp(angle(b.yaw, yaw), -dt * 16, dt * 16)
   b.yaw += turn
-  b.flight = smooth(0, 0.17, t - f.start) * smooth(0, 0.2, f.start + f.duration - t)
+  const brake = f.retry ? 1 : smooth(0, 0.2, f.start + f.duration - t)
+  b.flight = Math.max(f.wings ?? 0, smooth(0, 0.17, t - f.start)) * brake
   b.bank = b.flight * clamp(-turn * 2, -0.48, 0.48)
   b.wingPhase += dt * 2 * Math.PI * (10.2 + b.tempo * 0.6)
   const floor = flock.bed(b.x, b.z) + b.flight * shore.sample(b.x, b.z, b.edge).depth

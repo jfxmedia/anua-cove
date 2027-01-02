@@ -132,13 +132,31 @@ test('a startle in mid-peck lifts the head through the crouch without snapping u
   assert(tip().y > 0.1)
 })
 
-test('an occupied landing becomes a touch-and-go with both wings still open', () => {
+test('a player on the landing spot forces a go-around before touchdown', () => {
+  const b = bird()
+  b.advance(0, far)
+  const sand = { x: -1, z: 0.1, y: 0, type: 'sand' }
+  assert(b.launch(sand))
+  const player = { ...sand, y: 1.62 }
+  for (let i = 1; i <= 300 && b.flight; i++) {
+    b.advance(i / 60, player)
+    const p = b.position
+    if (p.y <= 2.17) assert(Math.hypot(p.x - player.x, p.z - player.z) >= 0.85)
+  }
+  assert.equal(b.events.launches, 1)
+  assert.equal(b.events.diversions, 1)
+  assert.equal(b.events.ground, 0)
+  assert.equal(b.site, palm)
+})
+
+test('a clear landing beside the player becomes a touch-and-go with both wings still open', () => {
   const b = bird()
   const { root, pose } = grackleRig(new Scene(), {})
   b.advance(0, far)
   const sand = { x: -1, z: 0.1, y: 0, type: 'sand' }
   assert(b.launch(sand))
-  for (let i = 1; i <= 120 && b.events.launches === 1; i++) b.advance(i / 60, sand)
+  const player = { x: sand.x + 1, z: sand.z, y: 1.62 }
+  for (let i = 1; i <= 120 && b.events.launches === 1; i++) b.advance(i / 60, player)
   assert.equal(b.events.launches, 2)
   assert.equal(b.flight.to, palm)
   assert.equal(b.sinceLanding, 0)

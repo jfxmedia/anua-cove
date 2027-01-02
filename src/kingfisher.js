@@ -1,5 +1,7 @@
 import { clamp, rng, smooth } from './coast.js'
 import { angle, heading, distance } from './grackle-flight.js'
+import { crossesPlayer } from './bird-clearance.js'
+import { intercepted, pullUp } from './river-flight.js'
 import { clearLine } from './grackle-sight.js'
 import { riverCall, callGape } from './river-calls.js'
 
@@ -41,6 +43,7 @@ function path(f, u, point) {
   point.x = mix(f.from.x, f.to.x, s) + f.dx * bend
   point.z = mix(f.from.z, f.to.z, s) + f.dz * bend
   point.y = mix(f.from.y, f.to.y, s) + f.rise * bend
+  return point
 }
 
 function route(b, to, habitat, rising, t, player) {
@@ -62,7 +65,9 @@ function route(b, to, habitat, rising, t, player) {
       path(f, u, point)
       const { x, y, z } = point
       const pad = min(0.045, u * 0.55, (1 - u) * 0.55)
-      if (distance(point, player) < avoid || habitat.blocked?.(x, y + 0.06, z) ||
+      if (distance(point, player) < avoid ||
+          crossesPlayer(point, point, player, u * f.duration, u * f.duration, min(avoid, 1.1)) ||
+          habitat.blocked?.(x, y + 0.06, z) ||
           habitat.surface(x, z) > y - pad ||
           habitat.canopy?.clearance(x, y + 0.06, z, t + u * f.duration) < 0.13) {
         clear = false
@@ -135,7 +140,7 @@ export function kingfisher(sites, habitat) {
     wary = threat || visible
   }
 
-  function depart(t, player, alarm, hunt, rising = false) {
+  function depart(t, player, alarm, hunt, rising = false, divert = false) {
     if (alarm) {
       danger = hunt.startle ?? { x: player.x, z: player.z }
       quietUntil = t + 31 + 17 * random()
@@ -145,7 +150,7 @@ export function kingfisher(sites, habitat) {
     const options = []
     for (const site of sites) {
       if (hunt.dusk && !alarm && !rising && !site.refuge) continue
-      if (site === b.site || (flight && site === flight.to && b.air > 0)) continue
+      if (!divert && (site === b.site || (flight && site === flight.to && b.air > 0))) continue
       if (site.type === 'rock' && !site.refuge && hunt.level?.(site.x, site.z, t) > site.y - 0.02) continue
       const room = distance(site, player), span = distance(b, site)
       if (room < (alarm ? 3 : 5.1) || (alarm && room < distance(b, player) && room < 7)) continue
@@ -190,6 +195,14 @@ export function kingfisher(sites, habitat) {
 
   function fly(t, dt, u, player, hunt) {
     const f = flight
+    if (f.retry != null || intercepted(b, player, t, until,
+      time => path(f, clamp((time - since) / f.duration), {}))) {
+      if (f.retry == null || t >= f.retry) {
+        if (!crossesPlayer(b, b, player) && depart(t, player, true, hunt, f.rising, true)) return
+        f.retry = t + 0.18
+      }
+      return pullUp(b, player, habitat, t, dt, beat)
+    }
     // If a walker cuts off the return, bank away from the current pose.
     const unsafe = (hunt.startle && distance(f.to, hunt.startle) < 6) ||
       (u > 0.32 && distance(f.to, player) < 4.7)
@@ -238,8 +251,9 @@ export function kingfisher(sites, habitat) {
 
   function plunge(t, dt, u, player, hunt) {
     const f = target
-    if (u < 0.8 && (threat || !f.active || distance(f, dive) > 0.22 ||
-        hunt.level(f.x, f.z, t) - f.y > 0.123 || distance(f, player) < 0.68)) {
+    if (crossesPlayer(b, { ...dive, y: f.y }, player, 0, max(0, until - t)) ||
+        (u < 0.8 && (threat || !f.active || distance(f, dive) > 0.22 ||
+        hunt.level(f.x, f.z, t) - f.y > 0.123 || distance(f, player) < 0.68))) {
       lift(t, player, true, hunt)
       return
     }
