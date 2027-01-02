@@ -434,9 +434,43 @@ export async function checkSwashFront(page) {
         vec2 carried=mix(swashBead(p-paths.xy,clock,.001),swashBead(p-paths.zw,clock,.001),phase);
         value=vec4(mix(drift,carried,beach),filmBeads(p,travel,rate,clock,.001,paths,phase,beach));
       }
+      if(k==67){
+        // A surviving wall on an 8 mm sheet. Sweep the advancing rim
+        // from empty to packed, without losing the wall underneath it.
+        float rim=float(i)/127.;
+        float sheet=bankCoverage(vec2(.008,0.),vec2(0.),vec2(.13,0.),.0096,.008,.5);
+        vec2 wall=seatedFoam(.78,rim,.0096,1.,sheet,1.,0.);
+        vec2 hole=seatedFoam(0.,rim,.0096,1.,sheet,1.,0.);
+        vec2 dry=seatedFoam(.78,rim,.0096,1.,sheet,0.,0.);
+        vec2 channel=seatedFoam(.78,rim,.0096,0.,sheet,1.,0.);
+        value=vec4(mix(wall.x,1.,wall.y),mix(hole.x,1.,hole.y),dry.x+dry.y,channel.x);
+      }
+      if(k==68){
+        // Hold the integrated air column full while the top layer
+        // closes its windows. Test an open gap alongside a junction.
+        float load=float(i)/127.;
+        vec2 gap=perforatedFilm(load,-1.5,.004);
+        vec2 wall=perforatedFilm(load,1.4,.004);
+        value=vec4(filmTransmission(gap,1.,load,0.,1.,.8),
+                   filmTransmission(wall,1.,load,0.,1.,.8),
+                   filmShade(wall.x,.006,vec2(0.),vec3(0.,1.,0.),1.,1.),
+                   filmRange(vec2(8.+10.*load,0.)));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 67)
+  const rows = await readProfiles(page, shader, 69)
+  for (let i = 0; i < 128; i++) {
+    const [wall, gap, dry, channel] = rows[67].slice(i * 4, i * 4 + 4)
+    const rim = i / 127
+    assert(Math.abs(wall - Math.max(.78, rim)) < 1e-6 && Math.abs(gap - rim) < 1e-6)
+    assert(dry === 0 && channel === rows[67][3] && channel > 0 && channel < .1)
+    const [hole, light, shade, range] = rows[68].slice(i * 4, i * 4 + 4)
+    assert(hole >= light && shade <= .051)
+    if (i) assert(light <= rows[68][i * 4 - 3] && range <= rows[68][i * 4 - 1])
+    if (i <= 63) assert(hole === 1 && light > .69, 'thin foam blacked out the bed')
+    if (i >= 120) assert(light < .3 && light > .27 && range === 0)
+    if (i <= 25) assert(range === 1)
+  }
   for (let i = 0; i < 128; i++) {
     const [round, wrapped, shear, flipped] = rows[66].slice(4 * i, 4 * i + 4)
     assert(round === 1 && wrapped === 1 && flipped === 0)
@@ -474,7 +508,8 @@ export async function checkSwashFront(page) {
       assert(loose <= rows[62][4 * i - 4] && lip <= rows[62][4 * i - 1])
     }
   }
-  assert(rows[61][0] < .38 && rows[61][1] > .4)
+  // A single exposed web should transmit most of the sun before burial.
+  assert(rows[61][0] > .68 && rows[61][0] < .73 && rows[61][1] > .4)
   assert(rows[61].at(-4) === 1 && rows[61].at(-3) === 0, 'buried film still shadows the sand')
   assert(rows[62].at(-4) < .55 && rows[62].at(-1) === 0)
   for (let i = 0; i < rows[57].length; i += 4) {
@@ -490,8 +525,9 @@ export async function checkSwashFront(page) {
       assert(body >= rows[59][i - 4] && crown <= rows[59][i - 3])
     }
   }
-  assert(rows[58].at(-4) < rows[58][0] - .005 && rows[58].at(-3) > rows[58][1] + .3)
-  assert(rows[59][2] > rows[59][1] && rows[59].at(-3) < rows[59][1] - .3)
+  // Measure release relative to the light initially blocked by the web.
+  assert(rows[58].at(-4) < rows[58][0] - .005 && 1 - rows[58].at(-3) < .46 * (1 - rows[58][1]))
+  assert(rows[59][2] > rows[59][1] && 1 - rows[59][1] < .41 * (1 - rows[59].at(-3)))
   for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')

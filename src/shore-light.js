@@ -23,12 +23,16 @@ vec2 lipLight(vec2 facet,float foot,float face,float crown,float sunward){
  vec2 light=mix(facet,vec2(.94,beam),face);
  return light*vec2(1.-.08*foot,1.-.15*foot+.10*crown);
 }
-// A rock clips both layers. On a retreating sheet the signed wet
-// crossing still seats the bubbles, but the bed fade belongs to the
-// water alone. Never use wall opacity as a second water mask.
-float seatedWall(float foam,float gap,float floating,float sheet){
- float wet=smoothstep(.001,mix(.025,.008,floating),gap);
- return foam*wet*mix(sheet,1.,floating);
+// A rock clips both layers. On sand the signed crossing seats the
+// exposed web on both sides of reversal. Inflow packs the nose but
+// cannot push the trailing walls back through the water's bed fade.
+float seatedWall(float foam,float gap,float web,float sheet){
+ float wet=smoothstep(.001,mix(.025,.008,web),gap);
+ return foam*wet*mix(sheet,1.,web);
+}
+vec2 seatedFoam(float foam,float rim,float gap,float web,float sheet,float seat,float windowCover){
+ float wall=seatedWall(foam,gap,web,sheet);
+ return capOpacity(wall*seat,rim*seat,web,windowCover);
 }
 vec3 wallOverSheet(vec3 bed,vec3 water,vec3 white,float sheet,float wall){
  return mix(mix(bed,water,sheet),white,wall);
@@ -40,7 +44,8 @@ float filmShade(float cover,float height,vec2 slope,vec3 light,float visibility,
  // A steep neighbour cannot darken an open hole. Where the sand
  // already receives the shadow, only a raised stack adds shelter.
  float shade=cover*(.19+(.17+.26*lee)*volume);
- return sunlit*mix(1.,.60*volume,projected)*min(.44,shade);
+ float shelter=volume*mix(.14,.60,smoothstep(.006,.020,height));
+ return sunlit*mix(1.,shelter,projected)*min(.44,shade);
 }
 `
 
@@ -80,7 +85,9 @@ float filmTransmission(vec2 film,float body,float packing,float breaker,float we
  // Both the wall and the rounded crown come from the moving film.
  // Fine edges admit more direct light than the high junctions.
  float wall=film.x*mix(.16+.24*film.y,1.,body);
- float screen=wall*(.54+.18*packing);
+ // Air integrated over the water column can saturate body even for
+ // one perforated film. Reserve strong extinction for stacked bubbles.
+ float screen=wall*mix(.16,.72,smoothstep(.32,.86,packing));
  float trapped=wall*breaker*(.12+.22*packing);
  float blocked=screen+(1.-screen)*trapped;
  return 1.-blocked*wet*smoothstep(.06,.24,lightY);
@@ -110,6 +117,9 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  vec2 at=bed.xz+shoreRay(sun,depth,.006);
  float weight=poolMix(at)*(1.-channelMix(at));
  if(weight<=.0 || !sandy(at))return 1.;
+ vec2 delta=at-cameraPosition.xz;
+ float live=filmRange(delta);
+ if(live<=0.)return 1.;
  vec4 cell=basin(at);
  // A down-sun grain may be just above water. Only a raised, wet
  // source can shade it. Approximate the caster bed by its tangent.
@@ -121,7 +131,6 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  // Filtering can still see a stretched neighbour at the last wet
  // cell. Release its shadow as the caustic projection takes over.
  vec4 face=column<${tailDepth}?beachFace(at)*(1.-smoothstep(.14,${tailDepth},column)):vec4(0.);
- vec2 delta=at-cameraPosition.xz;
  face*=1.-smoothstep(25.,100.,dot(delta,delta));
  vec2 stack=face.ba;
  if(max(max(cell.b,raft.x),stack.x)<=0.)return 1.;
@@ -149,7 +158,7 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  if(packing<.003)return 1.;
  float lift=shadowLift(column,stack.x,packing,fold,body);
  lift+=.56*max(0.,face.g-face.r)*${255 * faceScale}*smoothstep(.001,.008,column);
- float wet=weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
+ float wet=live*weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
            *(1.-smoothstep(.14,.42,column))*(1.-smoothstep(.24,.42,depth));
  if(wet<=.0)return 1.;
  // Account for the measured water height before looking up fine detail.
