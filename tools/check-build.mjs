@@ -37,6 +37,7 @@ for (const name of [
   'leaf-water.png',
   'capillary.png',
   'foam.png',
+  'moss-roots.bin',
   'shore-bubbles.webp',
   'intertidal.webp',
 ])

@@ -47,6 +47,7 @@ import { irradiance } from './irradiance.js'
 import { materialFootprint } from './surfaces.js'
 import { exposure } from './exposure.js'
 import { rockGrit } from './rock-grit.js'
+import { mossShoots } from './moss-shoots.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { cloudShadows } from './cloud-shadow.js'
@@ -228,6 +229,7 @@ export function createView(
     plants,
   )
   // Install after static visibility indexing so the moving chips keep their transforms.
+  const moss = mossShoots(world, u)
   const grit = rockGrit(
     world,
     loaded.meshes['pebble-lo'],
@@ -554,6 +556,7 @@ export function createView(
     lastHour = hour
     const cullStart = benchmark?.island ? performance.now() : 0
     visibility.prepare(camera, 0)
+    moss.update(camera, visibility.eye, base.height)
     const cullMs = benchmark?.island ? performance.now() - cullStart : undefined
     // The bank test needs the current eye's opaque terrain selection.
     water.cull(visibility.eye, camera.position, visibility.waterView, prepared?.falls)
@@ -643,6 +646,7 @@ export function createView(
     })
     geometries.forEach((g) => g.dispose())
     plants?.dispose()
+    moss.dispose()
     visibility.dispose()
     layers.dispose()
     u.twilightMap.value.dispose()
@@ -748,6 +752,7 @@ export function createView(
     swash,
     brush,
     garden,
+    moss,
     avatar,
     updateAtmosphere,
     senses,
