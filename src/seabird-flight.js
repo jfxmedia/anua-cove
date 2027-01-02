@@ -160,7 +160,8 @@ export function seabirdFlight(posts, water, showcase = true) {
       if (cap.broken) continue
       const room = distance(player, cap)
       const pressure = b.senses?.crowding(cap.x, cap.top, cap.z, 1.5) ?? 0
-      const merit = smooth(5, 12, room) * 2 - pressure * 3 +
+      const risk = b.senses?.risk?.(cap.x, cap.top, cap.z) ?? 0
+      const merit = smooth(5, 12, room) * 2 - pressure * 3 - 1.5 * risk +
         (cap === site ? 0 : 0.48) + 0.4 * cap.top * wind.x - (closing(player, cap, room) ? 2 : 0)
       if (merit > best) { best = merit; chosen = cap }
     }

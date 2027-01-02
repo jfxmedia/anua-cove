@@ -27,6 +27,37 @@ A pelican looking for bait does not imply an offshore fish simulation.
 Brief airborne rest is an analogy from [Great Frigatebird tracking](https://www.nature.com/articles/ncomms12468),
 not a measured schedule for Magnificent Frigatebirds.
 
+## How danger changes a landing
+
+A bird can remember three recently disturbed places. Its own fright lasts
+longer than an overheard one. Sound draws attention toward a rough location
+and leaves a weaker preference for landing elsewhere. High branches above a
+disturbed feeding patch can still be safe. Watching a member of the same
+species feed there reduces caution locally. Wind limits hearing, foliage
+limits that reassurance and both effects fade. No alarm supplies the
+player's coordinates.
+
+[Magpie responses to other species' calls](https://doi.org/10.1016/j.anbehav.2018.04.010)
+informed the turn of the head. [Mynahs observing a predation event](https://www.sciencedirect.com/science/article/pii/S0003347209001626)
+changed their behavior at the site afterward. Those studies provide analogies.
+The strength, duration and effect of seeing another bird feed are game
+hypotheses. Compare an alarm beside an intended landing, an equally loud
+one on the far side of the bird and a quiet approach.
+
+- [Snow and Snow in Trinidad, p. 303](https://sora.unm.edu/sites/default/files/journals/auk/v088n02/p0291-p0322.pdf#page=13)
+  describe Blue-gray Tanagers inspecting foliage in short hopping searches.
+  [Canopy sites](../src/canopy-sites.js) finds nearby footholds on an actual
+  wood triangle and a separate fork where another face has room.
+- A [Green Kingfisher perched over a Costa Rican stream](https://www.acguanacaste.ac.cr/paginas-de-especies/insectos-2/5550-chloroceryle-americana-alcedinidae)
+  and [Great Kiskadee foraging in Trinidad](https://www.jco.birdscaribbean.org/index.php/jco/article/view/212)
+  inform the creek setting. [Fishing views](../src/river-overlook.js) reward
+  a visible grip overlooking a fish the bird has seen. It must find the
+  fish again after landing.
+- [Environment queries in Unity](https://github.com/adammyhre/Unity-Environment-Query-System)
+  illustrate separating candidate generation, filtering and scoring.
+  Cove does this in the existing simulation. Recheck the winner against
+  current reservations, player clearance, moving leaves and a usable approach.
+
 ## Design approach
 
 Start with a question about the animal. Use field evidence to decide what it

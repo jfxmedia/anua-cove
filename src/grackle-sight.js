@@ -172,3 +172,25 @@ export function inspectFruit(b, t) {
     if (canSee(b, berry, t, 0)) b.crop.set(site, { ripe: b.ripe(site, t), time: t })
   }
 }
+
+// Alternate short scans of actual moving rib edges. A different head
+// direction or a gap in the leaves can reveal a new way into a familiar
+// tree. Remember the support, never a frozen point in midair.
+export function inspectGrips(b, t) {
+  const sites = b.habitat.discoverable
+  if (!sites?.length || b.blink > 0.85 || b.sleep > 0.55) return
+  const range = (6 + 12 * (b.senses?.daylight ?? 1)) * (1 - 0.46 * (b.senses?.mist ?? 0))
+  let probes = 0
+  for (let i = 0; i < sites.length && probes < 2; i++) {
+    if (b.gripCursor >= sites.length) b.gripCursor = 0
+    const site = sites[b.gripCursor++]
+    if (site === b.site || t - (b.grips.get(site) ?? -Infinity) < 6) continue
+    const p = b.position
+    if ((p.x - site.x) ** 2 + (p.y - site.y) ** 2 + (p.z - site.z) ** 2 > range ** 2) continue
+    probes++
+    if (!canSee(b, site.sample(t), t, 0.08)) continue
+    b.grips.delete(site)
+    if (b.grips.size >= 12) b.grips.delete(b.grips.keys().next().value)
+    b.grips.set(site, t)
+  }
+}

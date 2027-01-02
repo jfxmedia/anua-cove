@@ -10,20 +10,21 @@ function range(x, z) {
   if (x > 510 && z > 32 && z < 91 && x < cliffX(z)) return 'trogon'
 }
 
-// The three growth variants share a scale-free scan. Pick a high, shallow
-// facet well out on a branch and use the longest edge as the grip direction.
-// Both feet sit inside that triangle, parallel to the edge.
+// Keep the original shallow resting face and look for a second exposed
+// section of wood. Cache the local geometry once per scan. The longest
+// triangle edge sets the direction in which both feet can move.
 function fork(mesh) {
   const position = mesh.attributes.position
   const a = new Vector3(), b = new Vector3(), c = new Vector3()
   const tangent = new Vector3(), normal = new Vector3()
+  const faces = []
   let best, score = 0
   for (let i = 0; i < mesh.index.count; i += 3) {
     a.fromBufferAttribute(position, mesh.index.getX(i))
     b.fromBufferAttribute(position, mesh.index.getX(i + 1))
     c.fromBufferAttribute(position, mesh.index.getX(i + 2))
     normal.subVectors(b, a).cross(tangent.subVectors(c, a)).normalize()
-    if (normal.y < 0.74) continue
+    if (normal.y < 0.72) continue
     const centre = a.clone().add(b).add(c).divideScalar(3)
     if (Math.hypot(centre.x, centre.z) < 0.115) continue
     const ab = a.distanceToSquared(b), bc = b.distanceToSquared(c), ac = a.distanceToSquared(c)
@@ -33,12 +34,20 @@ function fork(mesh) {
     else if (longest === bc) tangent.subVectors(c, b)
     else tangent.subVectors(c, a)
     const value = normal.y - Math.abs(tangent.y) / Math.sqrt(longest) * 0.25
-    if (value > score) {
-      best = { centre, along: tangent.clone() }
+    const face = { centre, along: tangent.clone(), value }
+    faces.push(face)
+    if (normal.y >= 0.74 && value > score) {
+      best = face
       score = value
     }
   }
-  return best
+  if (!best) return
+  let other
+  for (const face of faces) {
+    if (face.centre.distanceToSquared(best.centre) < 0.08 ** 2) continue
+    if (!other || face.value > other.value) other = face
+  }
+  return { best, other }
 }
 
 const cell = n => Math.floor(n / 6)
@@ -53,8 +62,11 @@ function low(x, ground) {
 export function canopySites(colliders, branches) {
   const lowland = []
   const tanager = [], trogon = [], crowns = new Map(), forks = new Map()
+  // Extra footholds are discovered independently of the seed perches.
+  // A long bough does not change the number of birds or their initial draw.
+  const grips = { tanager: [], trogon: [], lowland: [] }
   let twig = 0
-  function add(p, dx, dy, dz, tree, fig, radius = 0, western = false) {
+  function add(p, dx, dy, dz, tree, fig, radius = 0, western = false, extra = false) {
     const species = western ? 'lowland' : range(p.x, p.z)
     const slope = dy / Math.hypot(dx, dz)
     if (!species || !Number.isFinite(slope) || Math.abs(slope) > 0.72) return
@@ -63,8 +75,9 @@ export function canopySites(colliders, branches) {
     const y = p.y + 0.91 * radius * Math.sqrt(1 + slope * slope)
     const site = { x: p.x, y, z: p.z, yaw: Math.atan2(dz, -dx), slope, species, tree, fig }
     if (fig) site.twig = twig
-    const sites = western ? lowland : species === 'tanager' ? tanager : trogon
+    const sites = extra ? grips[species] : western ? lowland : species === 'tanager' ? tanager : trogon
     sites.push(site)
+    return site
   }
 
   function pachira(host, mesh, trail) {
@@ -79,10 +92,30 @@ export function canopySites(colliders, branches) {
     if (!pick) return
     const c = Math.cos(a), s = Math.sin(a)
     const world = p => new Vector3(p.x * sx * c + p.z * sz * s, p.y * h, p.z * sz * c - p.x * sx * s)
-    const v = world(pick.along)
-    const p = world(pick.centre).add(new Vector3(x, y, z))
+    const origin = new Vector3(x, y, z)
+    const v = world(pick.best.along)
+    const p = world(pick.best.centre).add(origin)
     const tree = 'pachira-' + Math.round(x * 100) + '-' + Math.round(z * 100)
-    add(p, v.x, v.y, v.z, tree, false, 0, western)
+    const rest = add(p, v.x, v.y, v.z, tree, false, 0, western)
+    // A line through the centroid parallel to an edge stays on the face
+    // for one third of that edge in each direction. Leave toe room at
+    // both ends, including on nonuniformly scaled and rotated trees.
+    const span = Math.hypot(v.x, v.z)
+    const step = Math.min(0.36, span / 3 - 0.035)
+    if (rest && step >= 0.16) {
+      rest.twig = tree
+      for (const side of [-1, 1]) {
+        const q = p.clone().addScaledVector(v, side * step / span)
+        const grip = add(q, v.x, v.y, v.z, tree, false, 0, western, true)
+        if (grip) grip.twig = tree
+      }
+    }
+    if (pick.other) {
+      const q = world(pick.other.centre).add(origin)
+      const u = world(pick.other.along)
+      if (q.distanceToSquared(p) > 0.74 ** 2 && Math.hypot(u.x, u.z) > 0.11)
+        add(q, u.x, u.y, u.z, tree, false, 0, western, true)
+    }
   }
   function western(x, y, z, h, a, mesh) {
     if (!branches || !mesh) return
@@ -156,7 +189,7 @@ export function canopySites(colliders, branches) {
       const { x, y, z, yaw, slope } = p
       lowland.push({ x, y, z, yaw, slope, tree: p.crown, scrub: true, species: 'lowland', fig: false })
     }
-    for (const sites of [tanager, trogon, lowland]) {
+    for (const sites of [tanager, trogon, lowland, ...Object.values(grips)]) {
       let count = 0
       for (const p of sites) {
         if (!clear(p.x, p.y, p.z, 0.24)) continue
@@ -166,5 +199,5 @@ export function canopySites(colliders, branches) {
       sites.length = count
     }
   }
-  return { tanager, trogon, lowland, western, pachira, fig, cecropia, crown, finish, clear, visible }
+  return { tanager, trogon, lowland, grips, western, pachira, fig, cecropia, crown, finish, clear, visible }
 }
