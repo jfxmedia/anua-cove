@@ -53,22 +53,3 @@ export function behindEnvelope(facing, eye) {
   // point transform, projection and hardware clipping as before.
   return eye.y + facing.pad + .0002 * (Math.abs(dx) + Math.abs(dz)) < low
 }
-
-// The mask is populated only for an existing selected run. Trim its
-// ends, never split a gathered range or turn a source draw into a gather.
-export function firstRetained(mask, lo, hi) {
-  while (lo < hi) {
-    const keep = ~mask[lo >>> 5] & (0xffffffff << (lo & 31))
-    if (keep) return Math.min(hi, ((lo >>> 5) << 5) + 31 - Math.clz32(keep & -keep))
-    lo = (lo | 31) + 1
-  }
-  return hi
-}
-export function afterLastRetained(mask, lo, hi) {
-  while (lo < hi) {
-    const keep = ~mask[(hi - 1) >>> 5] & (0xffffffff >>> (31 - ((hi - 1) & 31)))
-    if (keep) return Math.max(lo, (((hi - 1) >>> 5) << 5) + 32 - Math.clz32(keep))
-    hi = ((hi - 1) >>> 5) << 5
-  }
-  return lo
-}

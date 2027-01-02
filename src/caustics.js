@@ -8,6 +8,7 @@ import { uniform } from './atmosphere.js'
 import { projectorWavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
+import { shaftDepth, shaftRange } from './immersion.js'
 import { effectScales } from './resolution.js'
 import { causticSpectrumGLSL, rippleLensGLSL } from './caustic-spectrum.js'
 
@@ -337,7 +338,28 @@ export function receiverView() {
   }
 }
 
-export function causticProjector(u) {
+// In open water submergedScene samples a sight ray up to shaftRange,
+// shifting each sample horizontally along the refracted sun. Substitute
+// point.xz = focus - slope * max(0, y + shaftDepth) in each eye plane.
+// The vertical term is piecewise linear: its maximum is at an endpoint
+// or the bend. The result bounds all shaft samples on the projector, even
+// those outside the ordinary bed frustum. Keep the near-eye segment too.
+export function shaftFootprint(out, eye, eyeY, sun) {
+  const lo = eyeY - shaftRange, hi = eyeY + shaftRange
+  const down = Math.sqrt(1.333 ** 2 - sun.x ** 2 - sun.z ** 2)
+  for (let i = 0; i < 6; i++) {
+    const { normal: n, constant } = eye.planes[i]
+    const shift = (n.x * sun.x + n.z * sun.z) / down
+    let support = Math.max(n.y * lo + shift * Math.max(0, lo + shaftDepth),
+      n.y * hi + shift * Math.max(0, hi + shaftDepth))
+    if (lo < -shaftDepth && hi > -shaftDepth) support = Math.max(support, -n.y * shaftDepth)
+    // 10 cm covers the 3.5 cm near clip and reconstruction roundoff.
+    out.planes[i].setComponents(n.x, 0, n.z, constant + support + .1)
+  }
+  return out
+}
+
+export function causticProjector(u, lens = null) {
   const history = projectorHistory()
   const target = new T.WebGLRenderTarget(1, 1, {
     format: T.RedFormat,
@@ -370,8 +392,10 @@ export function causticProjector(u) {
     passes = 0
   const center = u.causticCenter.value
   const eye = receiverView(),
-    mirror = receiverView()
-  let full, sunY
+    mirror = receiverView(),
+    shafts = receiverView(),
+    footprint = new T.Frustum()
+  let full, volume, sunY
   const bounds = {
     intersectsBox: (tile) => {
       const moved = tile.cx !== center.x || tile.cz !== center.y
@@ -401,7 +425,8 @@ export function causticProjector(u) {
       }
       return (
         !tile.dry &&
-        (full || eye.intersects(tile.box, tile.reach) || mirror.intersects(tile.box, tile.reach))
+        (full || eye.intersects(tile.box, tile.reach) || mirror.intersects(tile.box, tile.reach) ||
+          (volume && shafts.intersects(tile.box, tile.reach)))
       )
     },
   }
@@ -455,11 +480,15 @@ export function causticProjector(u) {
       density.value = width / 32
       target.setSize(width, width * 1.25)
     }
-    // Submerged volume lighting samples along refracted eye rays.
-    full = u.eyeDepth.value >= -0.028 || !visibility
+    // A grid centred at z <= -4 ends at z <= 15, before the raised
+    // creek chart. Keep full coverage at the pool and on mixed grids.
+    const submerged = u.eyeDepth.value >= -0.028
+    volume = submerged && center.y <= -4 && lens?.isPerspectiveCamera && lens.position.z <= 0
+    full = !visibility || (submerged && !volume)
     // Round down so the bound stays conservative between light updates.
     sunY = Math.floor(u.sun.value.y * 128) / 128
     if (!full) {
+      if (volume) shafts.set(shaftFootprint(footprint, visibility.eye, lens.position.y, u.sun.value))
       eye.set(visibility.eye)
       mirror.set(visibility.mirror ?? reserve)
     }
