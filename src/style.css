@@ -260,10 +260,10 @@ svg {
   color: #0b322a;
   background: var(--mint);
 }
-#gi[aria-pressed='false'] .rays {
+:is(#gi, #quickGI)[aria-pressed='false'] .rays {
   display: none;
 }
-#gi[aria-busy='true']::after {
+:is(#gi, #quickGI)[aria-busy='true']::after {
   content: '';
   position: absolute;
   width: 28px;
@@ -279,7 +279,7 @@ svg {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #gi[aria-busy='true']::after {
+  :is(#gi, #quickGI)[aria-busy='true']::after {
     animation: none;
   }
 }
@@ -327,7 +327,7 @@ svg {
   flex-direction: column;
   gap: 8px;
 }
-body:not(.touch) #quickControls button:not(#nextView) {
+body:not(.touch) #quickControls button:not(#nextView, #quickGI) {
   display: none;
 }
 @container (max-width: 265px) {
@@ -341,8 +341,22 @@ body:not(.touch) #quickControls button:not(#nextView) {
     justify-self: end;
   }
 }
-@container (max-height: 285px) {
-  #quickControls {
+/* Leave room for the bottom actions and cutouts. Wrap toward the left
+   when extra safe-area insets leave less than four targets of height. */
+.touch #quickControls {
+  --actions: 44px;
+  --room: calc(100cqh - var(--y) - 56px - var(--b) - var(--actions) - 6px);
+  max-height: var(--room);
+  flex-wrap: wrap-reverse;
+  row-gap: clamp(0px, (var(--room) - 176px) / 3, 8px);
+}
+@container (max-width: 265px) {
+  .touch #quickControls {
+    --actions: 91px;
+  }
+}
+@container (max-height: 310px) {
+  .touch #quickControls {
     flex-direction: row;
     gap: 4px;
   }
@@ -376,7 +390,7 @@ body:not(.touch) #quickControls button:not(#nextView) {
 :is(#quickActions, #quickControls) button[aria-pressed='true'] {
   color: #0b322a;
 }
-:is(#quickActions, #quickControls) button:disabled {
+:is(#quickActions, #quickControls) button:disabled:not([aria-busy='true']) {
   opacity: 0.4;
   cursor: default;
 }
