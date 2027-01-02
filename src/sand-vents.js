@@ -43,16 +43,16 @@ export class SandVents {
     }
   }
   advance(pool) {
-    const { dt, model, drainLimits } = pool
+    const { dt, model, ground } = pool
     const { depth, u, v } = model
     for (const s of this.sites) {
       const i = s.i
       const d = depth[i]
       if (d > seal) {
-        // A new sheet drowns the old plume. While sealed, all of the
-        // drain limit was met. Retain the last direction of runoff.
+        // Only water entering available pores displaces air. A sealed
+        // but saturated patch can carry a sheet without recharging.
         s.age = -1
-        s.charge = Math.min(0.004, s.charge + drainLimits[i])
+        s.charge = Math.min(0.004, s.charge + ground.intake[i])
         const follow = Math.min(1, 16 * dt)
         s.vx += follow * (u[i] - s.vx)
         s.vz += follow * (v[i] - s.vz)

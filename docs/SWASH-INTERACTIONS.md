@@ -144,6 +144,14 @@ The film loses volume when drops detach. Gravity returns them to the moving wate
 
 Use the `strike` and `shelf` shots to follow the low western ledge near the boat and the eastern pool gap. Check the approach, the first separate strands at the top, the landing and the clear water after each hit. The shot clocks select the camera replay only.
 
+### Water under the sand
+
+After a wave retreats, the skin over saturated sand stays shiny longer. A second sheet can travel farther over it. [Field observations and modelling at Cape Henlopen](https://doi.org/10.1002/2017WR021248) link available pore space to infiltration. [Transparent-sand experiments](https://doi.org/10.1029/2024JC021293) show how the wetting front and water table meet. Neither supplies a soil calibration for the island.
+
+The fixed beach and moving survey share [SandWater](../src/sand-water.js). As in [Daedala's groundwater solve](https://github.com/metavert-io/daedala/blob/v0.1.6/src/solvers/wetsand.js#L183-L228), intake removes surface water and fills a finite store. Every 30 Hz step moves water between connected sand cells according to the difference in hydraulic head. Each face has equal and opposite transfers. Stones block them. Water can seep back through a thinning sheet only when pressure below the bed exceeds the weight of the water above. Clear seepage dilutes horizontal velocity and air concentration while preserving momentum and the amount of air.
+
+The 20% drainable fraction, 28 cm conducting layer and 18 s drainage time are tuning choices. The deeper loss represents water leaving the shallow layer. The grid tracks no sediment motion. For a fixed survey, net `stats.infiltrated` equals water still in the bed plus `stats.percolated`. Add `stats.exfiltrated` to net intake for gross intake. For moving windows, add `stats.groundExchange` to net intake to account for the stored water crossing the window boundary. Only actual intake can charge [sand vents](../src/sand-vents.js). Both wet-sand maps use pore fill to retain the existing sheen without feeding it back into the water solve.
+
 ### Small collisions on wet sand and rock
 
 Watch the [clear tropical shallows](https://www.pexels.com/video/a-beach-with-clear-water-and-blue-sky-27554111/) from 0 to 2 seconds. A clear ripple crosses old foam strands before sections of its lip fall into the wash. The [side view](https://www.pexels.com/video/crashing-waves-on-the-seashore-8950663/) at 2–5 seconds shows the break moving along the shore. In the [boulder gap](https://www.pexels.com/video/a-beach-waves-in-the-middle-of-boulders-9116189/) at 2–5 seconds, the white patch starts between the rocks and spreads out over the sand.

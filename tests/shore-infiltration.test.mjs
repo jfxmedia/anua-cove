@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { smooth } from '../src/coast.js'
+import { sandCover } from '../src/sand-water.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds, shoreWindow } from '../src/wave-layout.js'
 
@@ -58,15 +59,95 @@ test('a moving survey keeps pore pressure at the same spot until it falls outsid
   assert(site)
   const { key, x, z, i } = site
   site.charge = 0.002
+  pool.ground.water[i] = 0.001
+  const stored = pool.ground.volume(pool.dx)
   pool.move(-6.75, -3.5, 2)
   const moved = sites.find(s => s.key === key)
   assert.deepEqual([moved.x, moved.z, moved.charge, moved.i], [x, z, 0.002, i - 2])
+  assert.equal(pool.ground.water[i - 2], 0.001)
+  assert(Math.abs(pool.ground.volume(pool.dx) - stored - pool.stats.groundExchange) < 1e-12)
   pool.move(-4, 61, 2)
   assert(!sites.some(s => s.key === key))
   pool.move(-7, -3.5, 2)
   const back = sites.find(s => s.key === key)
   assert.deepEqual([back.x, back.z, back.charge, back.age], [x, z, 0, -1])
+  assert.equal(pool.ground.volume(pool.dx), 0)
   pool.dispose()
+})
+
+test('a full bed retains a thin sheet without recharging air, then recovers while parked', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, ground, sandVents } = pool
+  const site = sandVents.sites.find(s => pool.base[s.i] > 0.08)
+  const i = site.i
+  model.depth.fill(0)
+  model.depth[i] = 0.012
+  const cover = sandCover(pool, i, 0.3)
+  ground.water[i] = ground.capacity[i] - 0.25 * pool.drainLimits[i]
+  pool.infiltrate()
+  const charge = site.charge
+  assert(Math.abs(charge - 0.25 * pool.drainLimits[i]) < 1e-11)
+  const remaining = model.depth[i]
+  pool.infiltrate()
+  assert.equal(model.depth[i], remaining)
+  assert.equal(site.charge, charge)
+  assert(sandCover(pool, i, 0.3) > cover)
+  assert.equal(sandCover(pool, i, 0), 0)
+  assert.equal(sandCover(pool, i, 1), 1)
+  pool.time = 0
+  pool.stepTo(60, 0)
+  assert(ground.water[i] > 0 && ground.water[i] < 0.1 * ground.capacity[i])
+  assert.equal(model.depth[i], remaining)
+  assert.equal(sandCover(pool, i, 0.3), cover)
+  pool.infiltrate()
+  assert.equal(model.depth[i], remaining - pool.drainLimits[i])
+  pool.reset()
+  assert.equal(ground.volume(pool.dx), 0)
+  assert.equal(pool.stats.percolated, 0)
+  pool.dispose()
+})
+
+test('a connected mound seeps through a retreating sheet without adding momentum or foam', () => {
+  for (const compact of [false, true]) {
+    const pool = new TidePool({ at: () => null }, compact, sandBounds)
+    const { model, ground, stats, w, dx } = pool
+    const { depth, u, v, c } = model
+    const i = 8 * w + 8
+    for (const step of [-1, 1, w, -w]) {
+      pool.reset()
+      depth.fill(0)
+      pool.solid.fill(1)
+      pool.weight.fill(1)
+      pool.permeability.fill(1)
+      const low = i + step, sealed = i - 2 * step
+      pool.solid[i] = pool.solid[low] = pool.solid[sealed] = 0
+      pool.base[i] = 0.15
+      pool.base[low] = pool.base[sealed] = 0.025
+      pool.indexDrains()
+      ground.water[i] = ground.capacity[i]
+      ground.water[low] = ground.capacity[low]
+      const stored = ground.volume(dx)
+      // An arriving sheet keeps the pressure below the surface.
+      depth[low] = 0.02
+      for (let t = 0; t < pool.stride; t++) pool.infiltrate()
+      assert.equal(stats.exfiltrated, 0)
+      assert(ground.water[low] > ground.capacity[low])
+      depth[low] = 0.001
+      u[low] = 0.6
+      v[low] = -0.25
+      c[low] = 0.4
+      pool.infiltrate()
+      assert(depth[low] > 0.001 && depth[low] <= 0.001 + 0.012 * pool.dt)
+      assert(Math.abs(u[low] * depth[low] - 0.0006) < 1e-12)
+      assert(Math.abs(v[low] * depth[low] + 0.00025) < 1e-12)
+      assert(Math.abs(c[low] * depth[low] - 0.0004) < 1e-12)
+      assert.equal(ground.water[sealed], 0)
+      assert.equal(ground.intake[low], 0)
+      assert(Math.abs(stats.exfiltrated - (depth[low] - 0.001) * dx * dx) < 1e-12)
+      assert(Math.abs(ground.volume(dx) + stats.percolated + stats.exfiltrated - stored) < 1e-12)
+    }
+    pool.dispose()
+  }
 })
 
 test('only soaked sand vents, once per exposure, with a bounded stream following runoff', () => {

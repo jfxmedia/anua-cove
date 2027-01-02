@@ -82,6 +82,10 @@ export function creekWater(atlas, seed) {
   // the surface has fallen back. Neither changes the surveyed discharge.
   const vent = Math.exp(-dt / .125), survival = Math.exp(-dt / .92)
   const jetDrag = Math.exp(-dt / .16), pressureDecay = Math.exp(-dt / .035)
+  // Incoming volume × vertical speed per area per second has units
+  // of squared speed. Normalize the short pressure filter, including
+  // the decay applied before the bubble step sees this tick's input.
+  const fluxGain = (1 - pressureDecay) / (pressureDecay * dt * dx * dx)
   // At this air concentration the unconstrained plume reaches half its
   // rise. Roughly 3 mm of accumulated downward push suppresses most of it.
   const halfLift = .33, confinement = 320
@@ -115,7 +119,7 @@ export function creekWater(atlas, seed) {
       const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
         vx: flowVelocity[k * 2], vz: flowVelocity[k * 2 + 1], jetX: 0, jetZ: 0, pressure: 0,
-        rise: 0, returnFlux: 0, updraft: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
+        rise: 0, downFlux: 0, returnFlux: 0, updraft: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
       cells.push(cell)
       wet[k] = cell
     }
@@ -208,6 +212,8 @@ export function creekWater(atlas, seed) {
       const push = share * impulse
       if (dirty) dirty[k] = dirty[c.l] = dirty[c.r] = dirty[c.b] = dirty[c.t] = 1
       c.pressure += push
+      // A pressure-only impulse can make a wave without feeding a jet.
+      if (volume) c.downFlux += share * momentum * fluxGain
       speed[k] -= push
       speed[c.l] += (.25 - bx) * push
       speed[c.r] += (.25 + bx) * push
@@ -296,6 +302,7 @@ export function creekWater(atlas, seed) {
       const q = .56 * air[k] + .11 * (air[l] + air[r] + air[b] + air[t])
       surface[k] = height[k] + min(.127, .52 * column[k]) * q / (halfLift + q + confinement * c.pressure)
       c.pressure *= pressureDecay
+      c.downFlux *= pressureDecay
       c.jetX *= jetDrag
       c.jetZ *= jetDrag
       if (input) {
@@ -361,7 +368,7 @@ export function creekWater(atlas, seed) {
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
-      c.jetX = c.jetZ = c.pressure = c.rise = 0
+      c.jetX = c.jetZ = c.pressure = c.rise = c.downFlux = 0
       height[k] = speed[k] = foam[k] = fresh[k] = surface[k] = 0
       pack(k, offset)
     }
@@ -499,7 +506,7 @@ export function creekWater(atlas, seed) {
   // The published current map is the steady survey (also used by wakes).
   // Let visible pockets drift with the same short-lived impact momentum
   // as the pool film without repacking it. Fade to zero at a dry neighbour.
-  function jetDrift(x, z, out) {
+  function jetDrift(x, z, out, submerged = false) {
     if (!inside(x, z) || !wet[pixel(x, z)]) return false
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
@@ -508,6 +515,12 @@ export function creekWater(atlas, seed) {
     const lz = l?.jetZ ?? 0, rz = r?.jetZ ?? 0, sz = s?.jetZ ?? 0, tz = t?.jetZ ?? 0
     out.x = interpolate(lx, rx, sx, tx, u, v)
     out.z = interpolate(lz, rz, sz, tz, u, v)
+    if (submerged) {
+      // Use the same footprint on either side of the turning flow.
+      out.downFlux = interpolate(l?.downFlux ?? 0, r?.downFlux ?? 0, s?.downFlux ?? 0, t?.downFlux ?? 0, u, v)
+      out.updraft = interpolate(l?.updraft ?? 0, r?.updraft ?? 0, s?.updraft ?? 0, t?.updraft ?? 0, u, v)
+      return true
+    }
     // Half the local curl turns the satellite caps with the swirl.
     out.spin = .5 * ppm * ((rz - lz) * (1 - v) + (tz - sz) * v -
       (sx - lx) * (1 - u) - (tx - rx) * u)

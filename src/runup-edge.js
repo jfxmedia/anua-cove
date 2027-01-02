@@ -1,6 +1,7 @@
 import { smooth } from './coast.js'
 import { narrowToe, toeDepth } from './swash-front.js'
 import { pageIndex } from './shore-pages.js'
+import { sandCover } from './sand-water.js'
 
 // The two weights locate the crossing. Their sum carries the width in
 // metres so a coarse survey does not leave a wider strip on the sand.
@@ -56,8 +57,7 @@ function exposeSand(s, cell, depth) {
   const pores = pool.permeability[k]
   const exposed = pool.weight[k] * smooth(0, 0.012, -depth) * smooth(0, 0.07, cell.y)
   const film = s.film[i]
-  const drainage = (0.002 + 0.006 * pores) / 0.005
-  const cover = film / (film + (1 - film) * drainage * drainage)
+  const cover = sandCover(pool, k, film)
   // A draining surface loses its mirror first. Damp grains still
   // darken the bed between streaks, even after the free water is gone.
   s.front[4 * i] = Math.round(255 * (film + exposed * (cover - film)))
