@@ -7,6 +7,7 @@ let html = (await load('index.html')).toString()
 const mime = {
   '.webp': 'image/webp',
   '.png': 'image/png',
+  '.bin': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
   '.ogg': 'audio/ogg',
 }
