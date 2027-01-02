@@ -10,6 +10,7 @@ import { shoreLightGLSL } from './shore-light.js'
 import { poolBedGLSL, poolReceiverGLSL, receiveGLSL } from './caustics.js'
 import { falls } from './jungle-creek.js'
 import { fallsLightGLSL } from './falls-light.js'
+import { fallsMossGLSL } from './falls-moss.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { rainBedVertex } from './rain-bed.js'
@@ -571,6 +572,7 @@ varying float cloudBeam;
 varying float seaLine;
 #if defined(TUFA) && !defined(CLIFF)
 varying float creekColumn;
+${fallsMossGLSL}
 #endif
 #if ${poolReceiver}
 ${poolBedGLSL}
@@ -731,8 +733,8 @@ ${groundShader}
    float rivulet=texture2D(grit,vec2(wall.x*1.09+.089*field.y,local.y*.18)).r-.5;
    float depth=seaLine-pos.y;
    float fleck=field.x+.34*field.y+.35*(grain-.46)+.24*(relief-.55);
-   float root=smoothstep(-.03,.23,fleck+.15*cleft+.13*crown-.044*oxide);
    #ifdef CLIFF
+    float root=smoothstep(-.03,.23,fleck+.15*cleft+.13*crown-.044*oxide);
     bool forestRock=path<0.;
     path=max(path,0.);
     float wash=max(smoothstep(.13,.86,path+.36*rivulet+.16*field.x),
@@ -774,8 +776,14 @@ ${groundShader}
        smoothstep(-.30,-.07,restDepth)*(1.-.55*smoothstep(.52,.90,fissure));
     float scour=max(smoothstep(.12,.58,path),impact);
     float refuge=(1.-scour)*smoothstep(.10,.58,fissure);
-    float moss=root*refuge*smoothstep(-.84,-.22,n.y)*
-       (1.-smoothstep(-.035,.06,restDepth))*(.48+.52*retained);
+    // One tile spans 128 mm. The wider read follows the creases and
+    // offsets the colony margins independently of the leaf repeat.
+    float clump=mossSwatch(local*1.51+block+.16*field.xyx,weight).g;
+    vec3 shoot=mossSwatch(local/.128+block+vec3(.09,-.12,.11)*clump,weight);
+    float moss=mossCover(local,geometric.y,path,cleft,restDepth,sat(roomLight.r),
+                         clump+.25*fleck,shoot.r);
+    float tips=sat(.95*shoot.b+.43*shoot.g-.13);
+    float pile=sat(.55*clump+.26*shoot.g+.48*shoot.r-.11);
     float algae=.72*smoothstep(.02,.32,fleck+.36*retained)*retained*refuge;
    #endif
    subsurface=smoothstep(.003,.066,depth);
@@ -794,8 +802,10 @@ ${groundShader}
    base=mix(rock,linearize(scan),.57)*(.78+.47*grain+.46*field.x);
    #endif
    base=mix(base,vec3(.043,.056,.023),.66*algae);
-   vec3 mat=mix(vec3(.021,.032,.009),vec3(.094,.124,.026),sat(grain+field.y));
-   base=mix(base,mat,.9*moss);
+   #ifdef CLIFF
+    vec3 mat=mix(vec3(.021,.032,.009),vec3(.094,.124,.026),sat(grain+field.y));
+    base=mix(base,mat,.9*moss);
+   #endif
    // Rain follows the fractured joints. Keep the mineral stains and
    // vegetation tied to the surveyed falls, even during a downpour.
    float trace=rain.y*(1.-crown)*smoothstep(.21,.57,rivulet+.34*fissure);
@@ -834,6 +844,12 @@ ${groundShader}
     vec3 facets=vec3(.56*fine.x-.53*fine.y,fine.y,.82*fine.x+.13*fine.y);
     facets-=geometric*dot(geometric,facets);
     base*=1.+.38*pores*closeGrain;
+    // Water beads between the stems. Even soaked tips break up the
+    // mirror film. Keep the bare stone's glaze visible through openings.
+    float soakedMat=smoothstep(.17,.97,wet);
+    base=mix(base,mossColor(pile,tips,soakedMat),moss);
+    ao=mix(ao,.63+.33*pile,moss);
+    film*=1.-moss*(.87-.39*tips);
     vec3 reliefSlope=surfaceSlope(geometric,ridges+.00083*pores*closeGrain);
     vec3 stone=geometric-.74*reliefSlope+(.53+.52*closeGrain)*mineral;
     // Water bridges the deepest pores but still follows the stone.
@@ -843,6 +859,9 @@ ${groundShader}
     n=normalize(mix(stone,glazeN,film));
     float broken=sat(.69*pit+.52*fissure-.58*pores*closeGrain-.29*rivulet);
     rough=mix(rough,.15+.19*broken+.105*(1.-closeGrain),mistCoat*film);
+    vec3 tufts=surfaceSlope(geometric,.0036*shoot.g+.00062*shoot.r);
+    n=normalize(mix(n,geometric-.46*reliefSlope-.86*tufts,moss));
+    rough=mix(rough,mix(.89,.55-.14*tips,soakedMat),moss);
    #endif
   #else
    wet=max(rain.x,sat(.12+.44*humidity+.36*pit-.24*crown));
@@ -1852,6 +1871,7 @@ export function makeSurface(u, textures, id, flags = []) {
     earth: uniform(textures.earth),
     earthN: uniform(textures['earth-n']),
   }
+  if (use.TUFA && !use.CLIFF) uniforms.fallsMoss = uniform(textures['falls-moss'])
   if (use.FOLIAGE) {
     // No sky disc on leaves. Reuse the directional slot for the clear beam.
     uniforms.direct = u.clearSun

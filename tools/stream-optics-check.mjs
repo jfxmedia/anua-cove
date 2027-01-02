@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { streamLensGLSL, riverBedGLSL } from '../src/upper-optics.js'
 import { rapidHeaveGLSL, stageDrop, stageSpeed, upperStageGLSL } from '../src/upper-grade.js'
+import { mossHabitatGLSL } from '../src/falls-moss.js'
+import { smooth } from '../src/coast.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 // Exercise the same optical functions on known depths. Two exposed
@@ -24,9 +26,27 @@ export async function checkStreamOptics(page) {
     ${rapidHeaveGLSL}
     ${streamLensGLSL}
     ${riverBedGLSL}
+    ${mossHabitatGLSL}
     void main(){
       int x=int(gl_GlobalInvocationID.x), row=int(gl_GlobalInvocationID.y);
       float t=float(x)*.012;
+      if(row==10){
+        // Sweep the same fractured face from a clear rock window to a
+        // dense mat. A jet core or a submerged face stays clear throughout.
+        float f=float(x)/127.;
+        vec3 p=vec3(.47,.99,-.67);
+        samples[128*row+x]=vec4(
+          mossCover(p,-.14,0.,.36,-.99,.18,f,.5),
+          mossCover(p,-.14,1.,.36,-.99,.18,f,.5),
+          mossCover(vec3(.47,-.05,-.67),-.14,0.,.36,.05,.18,f,.5),
+          mossCover(p,-.14,0.,.36,-.99,.95,f,.5));
+        return;
+      }
+      if(row==11){
+        float wet=float(x)/127.;
+        samples[128*row+x]=vec4(mossColor(.6,.75,wet),mossColor(.6,.1,wet).g);
+        return;
+      }
       if(row==9){
         // One quarter second upstream, then the same parcel at the
         // downstream station. Sweep stage from a dry spell to full flow.
@@ -48,7 +68,23 @@ export async function checkStreamOptics(page) {
         row==6?0.:.2,row==7?-.1:.24,row==8?.8:0.,.003);
       samples[128*row+x]=vec4(confidence,travel,hit.x,contrast*beam);
     }`
-  const rows = await readProfiles(page, shader, 10)
+  const rows = await readProfiles(page, shader, 12)
+  const pigment = rows.pop(), habitat = rows.pop()
+  let shadeGain = 0
+  for (let i = 0; i < habitat.length; i += 4) {
+    const [ledge, jet, below, open] = habitat.slice(i, i + 4)
+    assert.equal(jet + below, 0)
+    assert(ledge >= open && ledge <= 1)
+    shadeGain += ledge - open
+    const [r, g, b, stem] = pigment.slice(i, i + 4)
+    assert(g > r && r > b && b > 0 && g > stem)
+    if (i) assert(g < pigment[i - 3])
+  }
+  assert.equal(habitat[0], 0)
+  // The slight overhang still limits the densest patch.
+  assert(Math.abs(habitat.at(-4) - smooth(-.68, -.12, -.14)) < 1e-6)
+  assert(shadeGain > 0)
+  console.log('Waterfall moss shelter, scour and wet leaf contrast passed')
   const stage = rows.pop()
   let amplitude = 0
   for (let i = 0; i < 128; i++) {
