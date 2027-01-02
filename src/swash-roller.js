@@ -8,6 +8,14 @@ import { meetingDrift, opposedSpeed } from './beach-flow.js'
 const { min, max } = Math
 const gravity = 9.81
 
+// Only the water running back into a front contributes velocity head.
+// Limit it by the available sheet. This supports the visible roll and
+// its foam, never the water depth used for transport or contact speed.
+function backwashHead(depth, ahead) {
+  const back = max(0, -ahead)
+  return min(2 * depth, back * back / (2 * gravity))
+}
+
 // One byte per sign, in tenths of a millimetre. Each of four adjacent
 // faces may contribute at most 63 units to the same cell.
 export const faceScale = 0.0001
@@ -165,8 +173,7 @@ export class SurfaceRoller {
         if (drop <= 0 || ahead >= incoming) continue
         // Fast backwash can turn more of the lip forward, but a film
         // that runs out of water cannot sustain a second wall.
-        const back = max(0, -ahead)
-        const supply = depth[j] + min(2 * depth[j], back * back / (2 * gravity))
+        const supply = depth[j] + backwashHead(depth[j], ahead)
         const turn = drive * smooth(0.006, 0.036, supply) * smooth(0.03, 0.42, incoming - ahead)
         const q = Math.round(turn * min(63, 0.16 * drop / faceScale, 0.1 * (depth[i] - 0.006) / faceScale))
         if (!q) continue
@@ -231,7 +238,10 @@ export class SurfaceRoller {
     const toe = max(0, d - jump)
     const speed = min(1.65, incoming + Math.sqrt(0.5 * gravity * toe * (1 + toe / d)))
     const drive = smooth(0.006, 0.032, jump) * smooth(0.025, 0.13, jump / (2 * dx))
-    const source = fold * drive * smooth(0.004, 0.018, feed) * smooth(0.06, 0.32, incoming - ahead)
+    // The last few millimetres cannot trap the full head. Ease it in
+    // from the wet cutoff so a fast receding tip can't flash white.
+    const support = feed + smooth(0.004, 0.012, feed) * backwashHead(feed, ahead)
+    const source = fold * drive * smooth(0.004, 0.018, support) * smooth(0.06, 0.32, incoming - ahead)
     if (source < 0.005) return
     const side = nx * v[i] - nz * u[i]
     // The roller can still overrun the slower contact. Only the air
