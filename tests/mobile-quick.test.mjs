@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { quickResolution } from '../src/mobile-quick.js'
+import { quickGI, quickResolution } from '../src/mobile-quick.js'
 import {
   superResolution, readResolution, readSuperResolution, startPercent, saveResolution,
   readReconstructionProfile, saveReconstructionProfile, readReconstruction, saveReconstruction,
@@ -171,4 +171,59 @@ test('Run selects sprint speed without issuing movement or rewriting the joystic
   assert.equal(run.getAttribute('aria-pressed'), 'true')
   input.clear()
   assert.equal(run.getAttribute('aria-pressed'), 'false')
+})
+
+test('GI gear and side buttons share one lazy load, benchmark lock, and history reset per change', async () => {
+  const buttons = Array.from({ length: 2 }, () => ({ setAttribute(key, value) { this[key] = value } }))
+  let loads = 0, resets = 0, locked = false
+  const download = Promise.withResolvers()
+  const indirect = {
+    available: false, mode: 'off',
+    async prepareBounce() { loads++; await download.promise; this.available = true },
+    toggle() { this.mode = this.mode === 'on' ? 'off' : 'on' },
+  }
+  const gi = quickGI(buttons, { indirect, resetHistory() { resets++ } }, () => locked)
+  function state(on, busy = false) {
+    assert.equal(indirect.mode, on ? 'on' : 'off')
+    for (const button of buttons) {
+      assert.equal(button.disabled, busy || locked)
+      assert.equal(button['aria-busy'], String(busy))
+      assert.equal(button['aria-pressed'], String(on))
+    }
+  }
+  state(false)
+  assert.equal(loads, 0)
+  const first = gi.toggle()
+  state(false, true)
+  await gi.toggle()
+  assert.equal(loads, 1)
+  locked = true
+  gi.sync()
+  download.resolve()
+  await first
+  await gi.toggle()
+  state(false)
+  assert.equal(resets, 0)
+  locked = false
+  gi.sync()
+  state(false)
+  await gi.toggle()
+  state(true)
+  await gi.toggle()
+  state(false)
+  assert.equal(loads, 1)
+  assert.equal(resets, 2)
+})
+
+test('a failed GI request leaves both buttons ready to retry without activating the field', async t => {
+  t.mock.method(console, 'warn', () => {})
+  const buttons = Array.from({ length: 2 }, () => ({ setAttribute(key, value) { this[key] = value } }))
+  const indirect = { mode: 'off', async prepareBounce() { throw Error('unavailable') } }
+  const gi = quickGI(buttons, { indirect }, () => false)
+  await gi.toggle()
+  for (const button of buttons) {
+    assert.equal(button.disabled, false)
+    assert.equal(button['aria-busy'], 'false')
+    assert.equal(button['aria-pressed'], 'false')
+  }
 })
