@@ -2,6 +2,7 @@
 // patch, sampling the same limestone section at half the survey interval.
 import { Box3, Vector3 } from 'three'
 import { crown, face } from './falls-rock.js'
+import { reduceRocks } from './rock-reduction.js'
 
 const side = 8
 export const pageVertices = (side - 1) * side
@@ -42,7 +43,8 @@ function splitError(p, a, c, page, j) {
 }
 
 export function rockHierarchy({ source, attributes, strips }) {
-  const clusters = [], cores = [], indices = new Uint32Array(source.length)
+  if (attributes.position.count > 65536) throw Error('Spring survey exceeds 16-bit indices')
+  const clusters = [], cores = [], indices = new Uint16Array(source.length)
   const point = new Vector3()
   let next = 0, cursor = 0
   function append(start, page = null) {
@@ -104,7 +106,8 @@ export function rockHierarchy({ source, attributes, strips }) {
   }
   caps(source.length)
   if (next !== source.length) throw Error('Incomplete spring rock hierarchy')
-  return { clusters, cores, indices, attributes }
+  const coarse = reduceRocks(attributes, indices, clusters)
+  return { clusters, cores, indices, attributes, coarse }
 }
 
 // Reuse staging memory. The only new vertices are shared by the two
@@ -114,7 +117,7 @@ export function rockPageWriter({ attributes, indices }) {
     name, attribute, data: new Float32Array(pageVertices * attribute.itemSize),
   }))
   const position = fields.find(f => f.name === 'position').data
-  const out = new Uint32Array(pageIndices)
+  const out = new Uint16Array(pageIndices)
   return ({ page, start }, slot) => {
     const { w, h, wall } = page
     const offset = attributes.position.count + slot * pageVertices
