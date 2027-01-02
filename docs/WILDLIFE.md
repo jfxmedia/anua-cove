@@ -9,6 +9,43 @@ Kingfisher, Great Kiskadee, Blue-gray Tanager and Gartered Trogon.
 The [Carib Grackles](GRACKLE.md) draw on the Lesser Antilles and Trinidad
 and Tobago. Anua combines these Caribbean habitats on one island.
 
+## Common Tody-Flycatchers along the lower creek
+
+Look for a pair of black-capped, yellow birds in the leafy margins below
+the falls. [Aves de Costa Rica](https://www.avesdecostarica.com/Todirostrum-cinereum.html)
+gives a body length of 9.5 cm and describes year-round pairs along
+shrubby edges. [Stiles and Skutch, quoted by Ecos del Bosque](https://ecosdelbosque.com/fauna/todirostrum-cinereum),
+describe sideways hops, lateral tail wags and quick sallies for insects among
+leaves. [AVONET](https://doi.org/10.1111/ele.13898)
+[measurements](https://watchbirds.org/en/species/common-tody-flycatcher)
+informed the original [model](../src/tody-model.js). It borrows the island
+tanager's shoulder and wrist cycle. The [leg impulse study](https://pmc.ncbi.nlm.nih.gov/articles/PMC5435416/)
+concerns parrotlets. It motivates a leg-driven hop for the smallest gaps.
+Hop limits, stroke timing and startle distances are simulation choices.
+
+The [pair](../src/tody-pair.js) forages on planted midribs and leaf stalks.
+A successful strike briefly lowers the chance of finding prey on that plant.
+Insects are represented by this probability. Cover, an approaching walker,
+a mate's alarm, crowding and weather change which grip looks attractive.
+For a startled bird, a high liana can offer a good view and separation.
+The [grip survey](../src/tody-sites.js) tracks the same wet, brushed leaves
+as the droplet solver. Registered ginger, taro and banana blades can
+block sight and the bird's body path. Other vegetation uses the shared
+trunk and canopy tests. Fine twigs and individual wingtips can still overlap.
+The [flight solver](../src/tody-flight.js) checks the curved route and
+moving destination, including a walker's predicted motion. This keeps
+the existing support and alarm logic in one simulation. General
+[steering examples](https://github.com/Mugen87/yuka/blob/master/examples/steering/obstacleAvoidance/index.html)
+would still need the grip and landing checks. The pair shares the existing
+[instanced bird draws](../src/bird-batches.js) and their
+[updated bounds](https://threejs.org/docs/pages/InstancedMesh.html).
+
+[Livezey's Panama field key](https://www.researchgate.net/publication/312143260_An_Approach_to_Identifying_Bird_Songs_A_Key_to_more_than_300_Songs_in_the_Pipeline_Road_Area_Soberania_National_Park_Panama)
+and a [La Fortuna field record](https://animaldiversity.org/collections/contributors/naturesongs/ctfl12/)
+informed the [synthesized ticks and trills](../src/tody-calls.js).
+Pitch, frequency of bouts and the effect of pair separation are estimates.
+No recordings or new dependencies are distributed.
+
 ## How the birds notice each other
 
 The [species audit](WILDLIFE-AUDIT.md) describes the previous behavior.

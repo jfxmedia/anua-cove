@@ -3,6 +3,11 @@ import { rng, smooth } from './coast.js'
 // Original calls. Each element sets onset, duration, three points on
 // the pitch contour in Hz, and strength. The kiskadee leans hard on KIS.
 // Its partner can answer with the same phrase in a different register.
+// One buffer per fast tody trill keeps the ticks closer together than
+// the sound scene's polling interval, even on a slow frame.
+const trill = drop => Array.from({ length: 7 }, (_, i) => [
+  i * 0.049, 0.041, 4180 - drop * i, 4620 - drop * i, 3740 - drop * i, 0.94 - i * 0.037,
+])
 const phrases = {
   kiskadee: [
     [0, 0.159, 3066, 3690, 2250, 1],
@@ -16,6 +21,9 @@ const phrases = {
   ],
   rattle: Array.from({ length: 5 }, (_, i) =>
     [0.092 * i, 0.058, 3010, 3840 - i * 40, 2890, 1 - 0.067 * i]),
+  todyTick: [[0, 0.069, 3810, 4980, 3120, 1]],
+  todyTrill: trill(116),
+  todyRoll: trill(0),
 }
 
 export function riverCall(b, t, mode) {
@@ -49,7 +57,7 @@ export function riverNote(ctx, kind, rate) {
   const out = ctx.createBuffer(1, Math.ceil(rate * (last + span + 0.02)), rate)
   const data = out.getChannelData(0)
   const noise = rng(22761)
-  const tick = kind === 'kingfisher' || kind === 'rattle'
+  const tick = kind === 'kingfisher' || kind === 'rattle' || kind.startsWith('tody')
   for (const [at, duration, start, top, end, strength] of notes) {
     const offset = Math.round(at * rate)
     const n = Math.floor(duration * rate)
